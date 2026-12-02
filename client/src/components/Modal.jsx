@@ -3,8 +3,6 @@ import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 
-// Contador global de modales abiertos: evita que al cerrar un modal anidado
-// se desbloquee el scroll (y reaparezca la barra inferior) mientras otro sigue abierto.
 let openModalCount = 0;
 
 function lockBody() {
@@ -39,7 +37,6 @@ export default function Modal({ isOpen, onClose, title, subtitle, children, maxW
     lockBody();
     const previouslyFocused = document.activeElement;
 
-    // Enfocar el primer campo del formulario (o el panel) al abrir, sin forzar teclado en móvil
     const focusTimer = setTimeout(() => {
       const panel = panelRef.current;
       if (!panel) return;
@@ -48,7 +45,6 @@ export default function Modal({ isOpen, onClose, title, subtitle, children, maxW
       (firstField || panel).focus({ preventScroll: true });
     }, 60);
 
-    // Escape cierra solo el modal superior
     const onKeyDown = (e) => {
       if (e.key !== 'Escape' || e.defaultPrevented) return;
       const dialogs = document.querySelectorAll('[data-app-modal="true"]');
@@ -74,18 +70,18 @@ export default function Modal({ isOpen, onClose, title, subtitle, children, maxW
     <AnimatePresence>
       {isOpen && (
         <div className="fixed inset-0 z-[100] flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-y-auto">
-          {/* Backdrop de cristal profundo */}
+          {/* Backdrop */}
           <motion.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            transition={{ duration: 0.2 }}
+            transition={{ duration: 0.18 }}
             onClick={onClose}
-            className="fixed inset-0 bg-black/75 backdrop-blur-2xl z-[100]"
+            className="fixed inset-0 bg-black/55 backdrop-blur-sm z-[100]"
             aria-hidden="true"
           />
 
-          {/* Modal Card / Bottom Sheet estilo Apple iOS 27 */}
+          {/* Atelier Sheet / Modal Plate */}
           <motion.div
             ref={panelRef}
             role="dialog"
@@ -93,23 +89,23 @@ export default function Modal({ isOpen, onClose, title, subtitle, children, maxW
             aria-labelledby={titleId}
             tabIndex={-1}
             data-app-modal="true"
-            initial={{ opacity: 0, y: 40, scale: 0.96 }}
+            initial={{ opacity: 0, y: 28, scale: 0.98 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 40, scale: 0.96 }}
-            transition={{ type: 'spring', damping: 28, stiffness: 350 }}
-            className={`relative w-full ${maxWidth} glass-ios-elevated rounded-t-[32px] sm:rounded-[32px] p-5 sm:p-7 z-[101] border border-white/15 max-h-[92dvh] flex flex-col shadow-2xl pb-[max(1.5rem,env(safe-area-inset-bottom))] sm:pb-7 outline-none`}
+            exit={{ opacity: 0, y: 24, scale: 0.98 }}
+            transition={{ type: 'spring', damping: 30, stiffness: 380 }}
+            className={`relative w-full ${maxWidth} atelier-elevated rounded-t-[28px] sm:rounded-[24px] p-5 sm:p-6 z-[101] max-h-[92dvh] flex flex-col pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:pb-6 outline-none`}
           >
-            {/* Grab handle táctil estilo iOS */}
-            <div className="w-12 h-1.5 bg-white/25 rounded-full mx-auto mb-3 sm:hidden flex-shrink-0" aria-hidden="true" />
+            {/* Grab bar en móvil */}
+            <div className="w-11 h-1 bg-line-strong rounded-full mx-auto mb-3 sm:hidden flex-shrink-0" aria-hidden="true" />
 
-            {/* Modal Header */}
-            <div className="flex items-start justify-between gap-3 pb-3.5 border-b border-white/10 flex-shrink-0">
+            {/* Cabecera */}
+            <div className="flex items-start justify-between gap-3 pb-4 border-b border-line flex-shrink-0">
               <div className="min-w-0">
-                <h3 id={titleId} className="text-xl sm:text-2xl font-bold text-white font-display tracking-tight">
+                <h3 id={titleId} className="font-editorial text-2xl sm:text-[28px] leading-tight text-ink">
                   {title}
                 </h3>
                 {subtitle && (
-                  <p className="text-xs sm:text-sm text-slate-400 mt-0.5 tracking-normal">
+                  <p className="text-xs sm:text-sm text-ink-muted mt-1">
                     {subtitle}
                   </p>
                 )}
@@ -117,7 +113,7 @@ export default function Modal({ isOpen, onClose, title, subtitle, children, maxW
               <button
                 type="button"
                 onClick={onClose}
-                className="w-10 h-10 rounded-full bg-white/10 hover:bg-white/20 border border-white/10 text-slate-300 hover:text-white flex items-center justify-center transition-all touch-press flex-shrink-0 shadow-sm"
+                className="min-w-[44px] min-h-[44px] rounded-xl bg-recessed hover:bg-plate border border-line text-ink-secondary hover:text-ink flex items-center justify-center transition-colors touch-press flex-shrink-0"
                 aria-label="Cerrar"
                 title="Cerrar (Esc)"
               >
@@ -125,8 +121,8 @@ export default function Modal({ isOpen, onClose, title, subtitle, children, maxW
               </button>
             </div>
 
-            {/* Modal Body */}
-            <div className="overflow-y-auto overscroll-contain flex-1 py-4 pr-1 space-y-4 no-scrollbar pb-6">
+            {/* Cuerpo adaptado al tema */}
+            <div className="atelier-adapt overflow-y-auto overscroll-contain flex-1 py-4 pr-1 space-y-4 no-scrollbar pb-5">
               {children}
             </div>
           </motion.div>

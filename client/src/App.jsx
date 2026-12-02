@@ -13,17 +13,15 @@ import ErrorBoundary from './components/ErrorBoundary';
 import FeedbackHost from './components/feedback/FeedbackHost';
 import { notify } from './components/feedback/feedback';
 
-// Rutas por hash: permiten usar el botón "atrás" del navegador / gesto de iOS,
-// recargar sin perder la sección y compartir enlaces directos (#/economia).
 const VIEWS = {
-  dashboard: { slug: 'inicio', title: 'Inicio' },
-  meals: { slug: 'comidas', title: 'Comidas' },
-  finance: { slug: 'economia', title: 'Economía' },
-  domotics: { slug: 'domotica', title: 'Domótica' },
-  documents: { slug: 'documentos', title: 'Documentos' }
+  dashboard: { slug: 'inicio', title: 'Inicio', code: '01' },
+  meals: { slug: 'comidas', title: 'Cocina', code: '02' },
+  finance: { slug: 'economia', title: 'Economía', code: '03' },
+  domotics: { slug: 'domotica', title: 'Domótica', code: '04' },
+  documents: { slug: 'documentos', title: 'Archivo', code: '05' }
 };
 const SLUG_TO_VIEW = Object.fromEntries(Object.entries(VIEWS).map(([id, v]) => [v.slug, id]));
-const APP_TITLE = 'Hogar Inteligente';
+const APP_TITLE = 'Hogar OS';
 
 function viewFromHash() {
   const slug = window.location.hash.replace(/^#\/?/, '').split(/[/?]/)[0];
@@ -45,30 +43,57 @@ function useOnlineStatus() {
   return online;
 }
 
+function getInitialTheme() {
+  try {
+    const saved = localStorage.getItem('hogar_surface_mode');
+    return saved === 'obsidian' ? 'obsidian' : 'ceramic';
+  } catch {
+    return 'ceramic';
+  }
+}
+
 export default function App() {
   const [currentView, setCurrentView] = useState(viewFromHash);
+  const [surfaceMode, setSurfaceMode] = useState(getInitialTheme);
   const [dashboardSummary, setDashboardSummary] = useState(null);
   const [loadingSummary, setLoadingSummary] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
   const [lastSyncAt, setLastSyncAt] = useState(null);
+  const [financeDeepLink, setFinanceDeepLink] = useState(null);
   const isOnline = useOnlineStatus();
 
-  // Lazy tab mounting: solo la vista inicial se monta al arrancar para una carga instantánea.
-  // Al pulsar otra pestaña por primera vez, se añade a visitedTabs y queda cacheada en memoria (0ms switch).
+  // Lazy tab mounting: monta cada vista la primera vez que se visita y la mantiene en caché
   const [visitedTabs, setVisitedTabs] = useState(() => new Set([viewFromHash()]));
 
   const lastSyncTimeRef = useRef(0);
   const scrollPositionsRef = useRef({});
   const currentViewRef = useRef(currentView);
 
+  // Sincronizar tema con atributo HTML y meta theme-color
+  useEffect(() => {
+    document.documentElement.setAttribute('data-theme', surfaceMode);
+    const meta = document.getElementById('meta-theme-color');
+    if (meta) {
+      meta.setAttribute('content', surfaceMode === 'obsidian' ? '#111110' : '#EFECE4');
+    }
+    try {
+      localStorage.setItem('hogar_surface_mode', surfaceMode);
+    } catch (_) {}
+  }, [surfaceMode]);
+
+  const handleToggleSurfaceMode = useCallback(() => {
+    setSurfaceMode((prev) => (prev === 'ceramic' ? 'obsidian' : 'ceramic'));
+  }, []);
+
   const fetchSummary = useCallback(async ({ silent = true } = {}) => {
     try {
       setIsRefreshing(true);
       const summary = await api.getDashboard();
       setDashboardSummary(summary);
-      lastSyncTimeRef.current = Date.now();
-      setLastSyncAt(Date.now());
+      const now = Date.now();
+      lastSyncTimeRef.current = now;
+      setLastSyncAt(now);
       return true;
     } catch (err) {
       console.error('Error cargando resumen:', err);
@@ -80,16 +105,14 @@ export default function App() {
     }
   }, []);
 
-  // El callback que reciben las vistas no debe mostrar errores (se llama tras cada acción)
   const refreshDashboard = useCallback(() => fetchSummary({ silent: true }), [fetchSummary]);
 
   const handleManualSync = useCallback(async () => {
     const ok = await fetchSummary({ silent: false });
     setRefreshKey((prev) => prev + 1);
-    if (ok) notify.success('Datos sincronizados');
+    if (ok) notify.success('Sistema sincronizado');
   }, [fetchSummary]);
 
-  // Activa una vista (llamado al cambiar el hash)
   const activateView = useCallback((viewId) => {
     const prev = currentViewRef.current;
     if (prev === viewId) return;
@@ -104,47 +127,42 @@ export default function App() {
     setCurrentView(viewId);
   }, []);
 
-  const handleNavigate = useCallback((viewId) => {
+  const handleNavigate = useCallback((viewId, options = null) => {
     if (!VIEWS[viewId]) return;
+    if (viewId === 'finance' && options?.tab) {
+      setFinanceDeepLink({ ...options, nonce: Date.now() });
+    }
     if (viewId === currentViewRef.current) {
-      // Pulsar la pestaña activa vuelve arriba (comportamiento estándar de iOS)
       window.scrollTo({ top: 0, behavior: 'smooth' });
       return;
     }
     window.location.hash = `/${VIEWS[viewId].slug}`;
   }, []);
 
-  // Sincronizar vista con el hash (navegación atrás/adelante)
   useEffect(() => {
     const onHashChange = () => activateView(viewFromHash());
     window.addEventListener('hashchange', onHashChange);
     return () => window.removeEventListener('hashchange', onHashChange);
   }, [activateView]);
 
-  // Restaurar la posición de scroll de cada pestaña y actualizar el título del documento
   useLayoutEffect(() => {
     window.scrollTo(0, scrollPositionsRef.current[currentView] || 0);
     document.title = currentView === 'dashboard'
-      ? `${APP_TITLE} | Domótica & Gestión Integral`
+      ? `${APP_TITLE} · Consola Doméstica`
       : `${VIEWS[currentView].title} · ${APP_TITLE}`;
   }, [currentView]);
 
   useEffect(() => {
     fetchSummary();
-
-    // Sincronización en segundo plano con enfriamiento de 60s al volver a la pestaña
     const handleSync = () => {
-      if (document.visibilityState === 'visible' && (Date.now() - lastSyncTimeRef.current > 60000)) {
+      if (document.visibilityState === 'visible' && Date.now() - lastSyncTimeRef.current > 60000) {
         fetchSummary();
       }
     };
     document.addEventListener('visibilitychange', handleSync);
-    return () => {
-      document.removeEventListener('visibilitychange', handleSync);
-    };
+    return () => document.removeEventListener('visibilitychange', handleSync);
   }, [fetchSummary]);
 
-  // Al recuperar la conexión, refrescar datos automáticamente
   const wasOfflineRef = useRef(false);
   useEffect(() => {
     if (!isOnline) {
@@ -157,12 +175,12 @@ export default function App() {
     }
   }, [isOnline, fetchSummary]);
 
-  // Quick Action from Dashboard: Trigger Scene
   const handleQuickToggleScene = useCallback(async (sceneId) => {
     try {
       const res = await api.activateScene(sceneId);
-      notify.success(res?.message || 'Escena activada');
+      notify.success(res?.scene?.name ? `Escena «${res.scene.name}» activada` : 'Escena activada');
       fetchSummary();
+      setRefreshKey((prev) => prev + 1);
     } catch (err) {
       notify.error(err.message, { title: 'No se pudo activar la escena' });
     }
@@ -179,126 +197,118 @@ export default function App() {
   const paneStyle = (id) => ({ display: currentView === id ? 'block' : 'none' });
 
   return (
-    <div className="min-h-screen bg-background text-slate-100 flex flex-col selection:bg-brand-500 selection:text-white relative overflow-x-hidden">
-
-      {/* Enlace de salto para usuarios de teclado / lector de pantalla */}
+    <div className="min-h-screen atelier-canvas text-ink flex flex-col lg:flex-row selection:bg-signal selection:text-[#FAF8F3] relative">
       <a href="#main-content" className="skip-link">Saltar al contenido</a>
 
-      {/* Zero-overhead static ambient gradient mesh */}
-      <div
-        className="fixed inset-0 pointer-events-none z-0"
-        style={{
-          backgroundImage: `
-            radial-gradient(at 10% 0%, rgba(245, 158, 11, 0.08) 0px, transparent 50%),
-            radial-gradient(at 90% 15%, rgba(6, 182, 212, 0.08) 0px, transparent 50%),
-            radial-gradient(at 0% 75%, rgba(168, 85, 247, 0.07) 0px, transparent 50%),
-            radial-gradient(at 85% 85%, rgba(16, 185, 129, 0.07) 0px, transparent 50%)
-          `
-        }}
-        aria-hidden="true"
-      />
-
-      {/* 1. Header con Saludo Dinámico, Reloj, Centro de Alertas y Sync Rápido LAN */}
-      <Header
-        dashboardSummary={dashboardSummary}
-        onNavigate={handleNavigate}
-        onManualSync={handleManualSync}
-        isRefreshing={isRefreshing}
-        lastSyncAt={lastSyncAt}
-      />
-
-      {/* Aviso sin conexión */}
-      <AnimatePresence>
-        {!isOnline && (
-          <motion.div
-            initial={{ opacity: 0, height: 0 }}
-            animate={{ opacity: 1, height: 'auto' }}
-            exit={{ opacity: 0, height: 0 }}
-            className="relative z-20 overflow-hidden"
-            role="status"
-          >
-            <div className="max-w-7xl mx-auto px-3 sm:px-6 md:px-8 pt-3">
-              <div className="flex items-center gap-2.5 px-4 py-2.5 rounded-2xl bg-amber-500/12 border border-amber-400/30 text-amber-200 text-xs sm:text-sm font-semibold">
-                <WifiOff className="w-4 h-4 flex-shrink-0" />
-                <span>Sin conexión. Los cambios no se guardarán hasta que vuelva la red.</span>
-              </div>
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
-
-      {/* 2. Main Content View Area con Montaje Bajo Demanda y Persistencia en Memoria */}
-      <main
-        id="main-content"
-        tabIndex={-1}
-        className="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 md:px-8 pt-3 sm:pt-5 pb-28 sm:pb-36 relative outline-none"
-      >
-        <ErrorBoundary onReset={handleManualSync}>
-
-          {visitedTabs.has('dashboard') && (
-            <section className="view-pane" style={paneStyle('dashboard')} aria-label="Inicio">
-              <DashboardView
-                summary={dashboardSummary}
-                loading={loadingSummary}
-                onNavigate={handleNavigate}
-                onQuickToggleScene={handleQuickToggleScene}
-                refreshKey={refreshKey}
-              />
-            </section>
-          )}
-
-          {visitedTabs.has('meals') && (
-            <section className="view-pane" style={paneStyle('meals')} aria-label="Comidas">
-              <MealsView
-                api={api}
-                onRefreshDashboard={refreshDashboard}
-                refreshKey={refreshKey}
-              />
-            </section>
-          )}
-
-          {visitedTabs.has('finance') && (
-            <section className="view-pane" style={paneStyle('finance')} aria-label="Economía">
-              <FinanceView
-                api={api}
-                onRefreshDashboard={refreshDashboard}
-                refreshKey={refreshKey}
-              />
-            </section>
-          )}
-
-          {visitedTabs.has('domotics') && (
-            <section className="view-pane" style={paneStyle('domotics')} aria-label="Domótica">
-              <DomoticsView
-                api={api}
-                onRefreshDashboard={refreshDashboard}
-                refreshKey={refreshKey}
-              />
-            </section>
-          )}
-
-          {visitedTabs.has('documents') && (
-            <section className="view-pane" style={paneStyle('documents')} aria-label="Documentos">
-              <DocumentsView
-                api={api}
-                onRefreshDashboard={refreshDashboard}
-                refreshKey={refreshKey}
-              />
-            </section>
-          )}
-
-        </ErrorBoundary>
-      </main>
-
-      {/* 3. Floating Bottom Touch Navigation Pill */}
+      {/* Navegación Dual: Raíl arquitectónico izquierdo (tablet apaisada / escritorio) + Dock táctil inferior (móvil) */}
       <NavPill
         currentView={currentView}
         onChangeView={handleNavigate}
         alertsCount={alertsCount}
         shoppingPending={shoppingPending}
+        surfaceMode={surfaceMode}
+        onToggleSurfaceMode={handleToggleSurfaceMode}
+        powerWatts={dashboardSummary?.domotics?.totalPowerWatts || 0}
       />
 
-      {/* 4. Toasts y diálogos de confirmación globales */}
+      {/* Columna principal de contenido */}
+      <div className="flex-1 min-w-0 flex flex-col lg:pl-[84px] xl:pl-[232px]">
+        <Header
+          dashboardSummary={dashboardSummary}
+          onNavigate={handleNavigate}
+          onManualSync={handleManualSync}
+          isRefreshing={isRefreshing}
+          lastSyncAt={lastSyncAt}
+          surfaceMode={surfaceMode}
+          onToggleSurfaceMode={handleToggleSurfaceMode}
+          currentViewTitle={VIEWS[currentView]?.title}
+          currentViewCode={VIEWS[currentView]?.code}
+        />
+
+        {/* Aviso sin conexión */}
+        <AnimatePresence>
+          {!isOnline && (
+            <motion.div
+              initial={{ opacity: 0, height: 0 }}
+              animate={{ opacity: 1, height: 'auto' }}
+              exit={{ opacity: 0, height: 0 }}
+              className="relative z-20 overflow-hidden"
+              role="status"
+            >
+              <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-3">
+                <div className="flex items-center gap-2.5 px-4 py-3 rounded-2xl bg-ochre-soft border border-ochre/40 text-ochre text-xs sm:text-sm font-semibold">
+                  <WifiOff className="w-4 h-4 flex-shrink-0" />
+                  <span>Sin conexión. Los cambios se guardarán cuando vuelva la red.</span>
+                </div>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        <main
+          id="main-content"
+          tabIndex={-1}
+          className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 pt-4 sm:pt-6 pb-28 lg:pb-12 relative outline-none"
+        >
+          <ErrorBoundary onReset={handleManualSync}>
+            {visitedTabs.has('dashboard') && (
+              <section className="view-pane" style={paneStyle('dashboard')} aria-label="Inicio">
+                <DashboardView
+                  summary={dashboardSummary}
+                  loading={loadingSummary}
+                  onNavigate={handleNavigate}
+                  onQuickToggleScene={handleQuickToggleScene}
+                  onRefreshDashboard={refreshDashboard}
+                  api={api}
+                  refreshKey={refreshKey}
+                />
+              </section>
+            )}
+
+            {visitedTabs.has('meals') && (
+              <section className="view-pane" style={paneStyle('meals')} aria-label="Cocina">
+                <MealsView
+                  api={api}
+                  onRefreshDashboard={refreshDashboard}
+                  refreshKey={refreshKey}
+                />
+              </section>
+            )}
+
+            {visitedTabs.has('finance') && (
+              <section className="view-pane" style={paneStyle('finance')} aria-label="Economía">
+                <FinanceView
+                  api={api}
+                  onRefreshDashboard={refreshDashboard}
+                  refreshKey={refreshKey}
+                  deepLink={financeDeepLink}
+                />
+              </section>
+            )}
+
+            {visitedTabs.has('domotics') && (
+              <section className="view-pane" style={paneStyle('domotics')} aria-label="Domótica">
+                <DomoticsView
+                  api={api}
+                  onRefreshDashboard={refreshDashboard}
+                  refreshKey={refreshKey}
+                />
+              </section>
+            )}
+
+            {visitedTabs.has('documents') && (
+              <section className="view-pane" style={paneStyle('documents')} aria-label="Archivo">
+                <DocumentsView
+                  api={api}
+                  onRefreshDashboard={refreshDashboard}
+                  refreshKey={refreshKey}
+                />
+              </section>
+            )}
+          </ErrorBoundary>
+        </main>
+      </div>
+
       <FeedbackHost />
     </div>
   );

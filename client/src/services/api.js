@@ -1,20 +1,28 @@
 const BASE_URL = '/api';
 
+const DEFAULT_TIMEOUT_MS = 18000;
+
 /**
- * Envoltorio de fetch que convierte los fallos de red (servidor dormido, sin Wi-Fi...)
- * en un error con mensaje legible en castellano en lugar del críptico "Failed to fetch".
- * Se declara con el mismo nombre para que todas las llamadas del módulo lo usen.
+ * Envoltorio de fetch con timeout por AbortController y mensajes claros en castellano.
  */
-const fetch = async (...args) => {
+const fetch = async (url, options = {}) => {
+  const { timeoutMs = DEFAULT_TIMEOUT_MS, ...fetchOpts } = options;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    return await window.fetch(...args);
+    return await window.fetch(url, { ...fetchOpts, signal: controller.signal });
   } catch (err) {
+    if (err?.name === 'AbortError') {
+      throw new Error('La petición tardó demasiado. Comprueba el servidor e inténtalo de nuevo.');
+    }
     const offline = typeof navigator !== 'undefined' && navigator.onLine === false;
     throw new Error(
       offline
         ? 'Sin conexión a Internet. Revisa tu red e inténtalo de nuevo.'
         : 'No se pudo contactar con el servidor. Inténtalo de nuevo en unos segundos.'
     );
+  } finally {
+    clearTimeout(timer);
   }
 };
 
@@ -199,14 +207,6 @@ export const api = {
     });
     return handleResponse(res);
   },
-  async updateTransactionRule(id, updates) {
-    const res = await fetch(`${BASE_URL}/finance/transactions/${id}`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(updates)
-    });
-    return handleResponse(res);
-  },
   async updateFinanceTransaction(id, updates) {
     const res = await fetch(`${BASE_URL}/finance/transactions/${id}`, {
       method: 'PUT',
@@ -214,6 +214,10 @@ export const api = {
       body: JSON.stringify(updates)
     });
     return handleResponse(res);
+  },
+  // Alias de compatibilidad hacia atrás
+  updateTransactionRule(id, updates) {
+    return this.updateFinanceTransaction(id, updates);
   },
   async toggleTransactionActive(id) {
     const res = await fetch(`${BASE_URL}/finance/transactions/${id}/toggle`, {
@@ -443,7 +447,8 @@ export const api = {
   async uploadDocument(formData) {
     const res = await fetch(`${BASE_URL}/documents`, {
       method: 'POST',
-      body: formData // Multer handles multipart
+      body: formData, // Multer handles multipart
+      timeoutMs: 45000
     });
     return handleResponse(res);
   },

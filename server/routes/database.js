@@ -20,26 +20,25 @@ router.post('/backup', (req, res) => {
     if (!backup) {
       return res.status(500).json({ success: false, error: 'No se pudo generar la copia de seguridad' });
     }
-    res.json({ 
-      success: true, 
+    res.json({
+      success: true,
       data: backup,
-      message: 'Copia de seguridad del sistema generada exitosamente en el disco' 
+      message: 'Copia de seguridad del sistema generada exitosamente en el disco'
     });
   } catch (error) {
     res.status(500).json({ success: false, error: error.message });
   }
 });
 
-// GET /api/database/export - Descargar fichero JSON completo de la base de datos
+// GET /api/database/export - Descargar fichero JSON completo (sanitizado) de la base de datos
 router.get('/export', async (req, res) => {
   try {
-    const status = await db.getDatabaseStatus();
-    if (!status.dbFile) {
-      return res.status(404).json({ success: false, error: 'Fichero de base de datos no encontrado' });
-    }
+    const payload = db.getExportPayload();
     const now = new Date();
     const localDate = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-    res.download(status.dbFile, `domotica-backup-${localDate}.json`);
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="domotica-backup-${localDate}.json"`);
+    res.send(JSON.stringify(payload, null, 2));
   } catch (error) {
     res.status(500).json({ success: false, error: error.message });
   }

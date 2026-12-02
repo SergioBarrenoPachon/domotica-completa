@@ -1,11 +1,23 @@
-import React, { useState, useEffect, useMemo, memo } from 'react';
-import { Clock, ShieldAlert, Sparkles, Bell, Wifi, ChevronDown, AlertTriangle, AlertCircle, ShoppingBag, Package, Database, RefreshCw } from 'lucide-react';
+import React, { useState, useEffect, memo } from 'react';
+import {
+  Bell,
+  Database,
+  RefreshCw,
+  Sun,
+  Moon,
+  AlertCircle,
+  AlertTriangle,
+  Package,
+  X,
+  CheckCircle2
+} from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import DatabaseStatusModal from './DatabaseStatusModal';
+import { formatRelativeSync } from '../utils/format';
 
-// Isolated Digital Clock so Header does not re-render 60 times/minute
+// Reloj aislado: actualiza segundos sin re-renderizar el Header entero
 const DigitalClock = memo(function DigitalClock() {
-  const [timeStr, setTimeStr] = useState(() => 
+  const [timeStr, setTimeStr] = useState(() =>
     new Date().toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
   );
 
@@ -16,203 +28,281 @@ const DigitalClock = memo(function DigitalClock() {
     return () => clearInterval(timer);
   }, []);
 
-  return <span>{timeStr}</span>;
+  return <span className="font-mono tabular font-semibold tracking-tight">{timeStr}</span>;
 });
 
-function HeaderComponent({ dashboardSummary, onNavigate, onManualSync, isRefreshing = false }) {
+function computeTimeMeta() {
+  const now = new Date();
+  const hour = now.getHours();
+  let greeting = 'Buenas noches';
+  if (hour >= 6 && hour < 13) greeting = 'Buenos días';
+  else if (hour >= 13 && hour < 20) greeting = 'Buenas tardes';
+
+  const formattedDate = now.toLocaleDateString('es-ES', {
+    weekday: 'short',
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric'
+  });
+  return { greeting, formattedDate };
+}
+
+function HeaderComponent({
+  dashboardSummary,
+  onNavigate,
+  onManualSync,
+  isRefreshing = false,
+  lastSyncAt = null,
+  surfaceMode = 'ceramic',
+  onToggleSurfaceMode,
+  currentViewTitle = 'Inicio',
+  currentViewCode = '01'
+}) {
   const [showAlertsDrawer, setShowAlertsDrawer] = useState(false);
   const [showDbModal, setShowDbModal] = useState(false);
+  const [timeMeta, setTimeMeta] = useState(computeTimeMeta);
+  const [syncTick, setSyncTick] = useState(0);
 
-  // Greeting calculated only on mount or hourly interval
-  const { greeting, greetingIcon, formattedDate } = useMemo(() => {
-    const now = new Date();
-    const hour = now.getHours();
-    let g = 'Buenas noches';
-    let gIcon = '🌙';
-    if (hour >= 6 && hour < 13) {
-      g = 'Buenos días';
-      gIcon = '☀️';
-    } else if (hour >= 13 && hour < 20) {
-      g = 'Buenas tardes';
-      gIcon = '🌤️';
-    }
-    const fDate = now.toLocaleDateString('es-ES', {
-      weekday: 'long',
-      day: 'numeric',
-      month: 'long',
-      year: 'numeric'
-    });
-    return { greeting: g, greetingIcon: gIcon, formattedDate: fDate };
+  // Recalcular saludo, fecha y texto de "hace X min" cada minuto (crucial en tablets de pared)
+  useEffect(() => {
+    const interval = setInterval(() => {
+      setTimeMeta(computeTimeMeta());
+      setSyncTick((t) => t + 1);
+    }, 60000);
+    return () => clearInterval(interval);
   }, []);
 
-  const alerts = dashboardSummary?.alerts || { criticalCount: 0, warningCount: 0, criticalItems: [], warningItems: [], lowStockPantryCount: 0 };
-  const totalAlertsCount = (alerts.criticalCount || 0) + (alerts.warningCount || 0) + (alerts.lowStockPantryCount || 0);
+  const alerts = dashboardSummary?.alerts || {
+    criticalCount: 0,
+    warningCount: 0,
+    criticalItems: [],
+    warningItems: [],
+    lowStockPantryCount: 0,
+    lowStockItems: []
+  };
+  const totalAlertsCount =
+    (alerts.criticalCount || 0) + (alerts.warningCount || 0) + (alerts.lowStockPantryCount || 0);
+
+  const pgConnected = dashboardSummary?.database?.postgresConnected;
+  const syncLabel = syncTick >= 0 ? formatRelativeSync(lastSyncAt) : '';
 
   return (
-    <header className="sticky top-0 z-30 pt-3 pb-2.5 px-3 sm:px-6 md:px-8 glass-ios border-b border-white/10 backdrop-blur-2xl transition-all">
-      <div className="max-w-7xl mx-auto flex items-center justify-between gap-2 sm:gap-3">
-        
-        {/* Left: Saludo & Fecha */}
-        <div className="flex flex-col min-w-0">
-          <div className="flex items-center gap-1.5 sm:gap-2.5 flex-wrap">
-            <span className="text-base sm:text-lg">{greetingIcon}</span>
-            <h1 className="text-base sm:text-xl md:text-2xl font-bold tracking-tight text-white truncate font-display">
-              {greeting}, <span className="text-white font-black drop-shadow-sm">Familia</span>
-            </h1>
-            <button
-              type="button"
-              onClick={() => setShowDbModal(true)}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10.5px] sm:text-xs font-semibold bg-emerald-500/10 text-emerald-300 border border-emerald-500/20 hover:bg-emerald-500/20 transition-all touch-press shadow-inner-light"
-              title="Neon PostgreSQL & Automatizaciones de Atajos de Apple"
-            >
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
-              <Database className="w-3 h-3 hidden xs:inline opacity-80" />
-              <span>Neon DB & Atajos</span>
-            </button>
+    <header className="sticky top-0 z-30 bg-[var(--bg-chrome)] backdrop-blur-xl border-b border-line transition-colors">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3 flex items-center justify-between gap-3">
+        {/* Izquierda: Coordenada de sección + Saludo editorial + Fecha */}
+        <div className="flex items-center gap-3.5 min-w-0">
+          <div className="lg:hidden w-9 h-9 rounded-xl bg-ink text-plate flex items-center justify-center flex-shrink-0 font-mono text-[11px] font-bold">
+            {currentViewCode}
           </div>
-          <p className="text-[11px] sm:text-xs md:text-sm text-slate-400 capitalize mt-0.5 truncate tracking-normal">
-            {formattedDate}
-          </p>
+
+          <div className="min-w-0">
+            <div className="flex items-baseline gap-2.5 flex-wrap">
+              <h1 className="font-editorial text-2xl sm:text-[28px] leading-none text-ink truncate">
+                {timeMeta.greeting}
+              </h1>
+              <span className="hidden sm:inline-block w-1 h-1 rounded-full bg-line-strong" aria-hidden="true" />
+              <span className="hidden sm:inline font-mono text-[11px] uppercase tracking-[0.14em] text-ink-muted">
+                {timeMeta.formattedDate}
+              </span>
+            </div>
+            <p className="sm:hidden font-mono text-[10.5px] uppercase tracking-[0.12em] text-ink-muted truncate mt-0.5">
+              {currentViewTitle} · {timeMeta.formattedDate}
+            </p>
+          </div>
         </div>
 
-        {/* Right: Reloj, Sync & Botón de Alertas Táctil */}
-        <div className="flex items-center gap-1.5 sm:gap-2.5 flex-shrink-0">
-          
-          {/* Botón Sincronizar LAN Táctil */}
-          {onManualSync && (
-            <motion.button
-              whileTap={{ scale: 0.90 }}
-              onClick={onManualSync}
-              disabled={isRefreshing}
-              className="min-h-touch min-w-touch p-2.5 rounded-2xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-brand-400 hover:text-white flex items-center justify-center transition-all touch-press shadow-inner-light"
-              title="Sincronizar ahora con la base de datos central"
-              aria-label="Sincronizar datos"
-            >
-              <RefreshCw className={`w-4 h-4 sm:w-4.5 sm:h-4.5 ${isRefreshing ? 'animate-spin text-brand-400' : ''}`} />
-            </motion.button>
-          )}
-
-          {/* Reloj Digital Monocromo Minimalista */}
-          <div className="hidden sm:flex items-center gap-2 px-3.5 py-2 rounded-2xl bg-white/[0.05] border border-white/10 text-slate-200 font-mono text-xs md:text-sm font-medium tracking-tight shadow-inner-light">
-            <Clock className="w-3.5 h-3.5 text-slate-400" />
+        {/* Derecha: Instrumentos táctiles (Reloj, DB, Tema, Sync, Avisos) */}
+        <div className="flex items-center gap-1.5 sm:gap-2 flex-shrink-0">
+          {/* Reloj digital de precisión */}
+          <div className="hidden md:flex items-center gap-2 px-3 py-2 rounded-xl bg-plate border border-line text-xs text-ink">
+            <span className="w-1.5 h-1.5 rounded-full bg-signal" aria-hidden="true" />
             <DigitalClock />
           </div>
 
-          {/* Botón de Alertas Notificaciones */}
-          <motion.button
-            whileTap={{ scale: 0.92 }}
-            onClick={() => setShowAlertsDrawer(!showAlertsDrawer)}
-            className={`relative min-h-touch min-w-touch px-3 py-2 rounded-2xl border flex items-center gap-2 font-medium text-xs sm:text-sm transition-all touch-press ${
-              totalAlertsCount > 0
-                ? 'bg-rose-500/15 text-rose-200 border-rose-500/30 shadow-glow-rose'
-                : 'bg-white/[0.06] text-slate-300 border-white/10 hover:bg-white/[0.12]'
-            }`}
-            aria-label="Ver alertas del hogar"
+          {/* Estado Base de Datos */}
+          <button
+            type="button"
+            onClick={() => setShowDbModal(true)}
+            className="min-h-[44px] px-3 rounded-xl bg-plate hover:bg-elevated border border-line hover:border-line-strong text-ink-secondary hover:text-ink flex items-center gap-2 text-xs font-semibold transition-all touch-press"
+            title="Estado del sistema, Neon PostgreSQL y copias de seguridad"
           >
-            <Bell className={`w-4 h-4 sm:w-4.5 sm:h-4.5 ${totalAlertsCount > 0 ? 'text-rose-400 animate-bounce' : 'text-slate-400'}`} />
-            <span className="hidden md:inline font-display font-semibold">
-              {totalAlertsCount > 0 ? `${totalAlertsCount} Alertas` : 'Avisos'}
+            <span
+              className={`w-2 h-2 rounded-full flex-shrink-0 ${
+                pgConnected === false ? 'bg-ochre' : 'bg-moss'
+              }`}
+            />
+            <Database className="w-3.5 h-3.5 opacity-80" />
+            <span className="hidden xl:inline font-mono text-[11px]">
+              {pgConnected === false ? 'Local' : 'Neon DB'}
+            </span>
+          </button>
+
+          {/* Conmutador Día Cerámica / Noche Obsidiana (visible en móvil/tablet; en desktop también está en el raíl) */}
+          <button
+            type="button"
+            onClick={onToggleSurfaceMode}
+            className="lg:hidden min-h-[44px] min-w-[44px] rounded-xl bg-plate hover:bg-elevated border border-line text-ink flex items-center justify-center transition-all touch-press"
+            aria-label={surfaceMode === 'ceramic' ? 'Activar modo noche Obsidiana' : 'Activar modo día Cerámica'}
+            title={surfaceMode === 'ceramic' ? 'Modo Noche' : 'Modo Día'}
+          >
+            {surfaceMode === 'ceramic' ? <Moon className="w-4 h-4" /> : <Sun className="w-4 h-4 text-ochre" />}
+          </button>
+
+          {/* Botón Sincronizar con marca temporal real */}
+          {onManualSync && (
+            <button
+              type="button"
+              onClick={onManualSync}
+              disabled={isRefreshing}
+              className="min-h-[44px] min-w-[44px] sm:px-3 rounded-xl bg-plate hover:bg-elevated border border-line hover:border-line-strong text-ink-secondary hover:text-ink flex items-center justify-center gap-2 transition-all touch-press disabled:opacity-60"
+              title={`Sincronizar datos (${syncLabel})`}
+              aria-label="Sincronizar datos"
+            >
+              <RefreshCw className={`w-4 h-4 ${isRefreshing ? 'animate-spin text-signal' : ''}`} />
+              <span className="hidden xl:inline font-mono text-[11px] text-ink-muted">
+                {syncLabel}
+              </span>
+            </button>
+          )}
+
+          {/* Centro de Avisos */}
+          <button
+            type="button"
+            onClick={() => setShowAlertsDrawer((prev) => !prev)}
+            className={`relative min-h-[44px] min-w-[44px] px-3 rounded-xl border flex items-center justify-center gap-2 text-xs font-semibold transition-all touch-press ${
+              totalAlertsCount > 0
+                ? 'bg-signal-soft border-signal/35 text-signal'
+                : 'bg-plate border-line text-ink-secondary hover:text-ink hover:border-line-strong'
+            }`}
+            aria-label="Abrir centro de avisos"
+            aria-expanded={showAlertsDrawer}
+          >
+            <Bell className="w-4 h-4" />
+            <span className="hidden md:inline">
+              {totalAlertsCount > 0 ? `${totalAlertsCount} avisos` : 'Avisos'}
             </span>
             {totalAlertsCount > 0 && (
-              <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-rose-500 text-white text-[10px] font-black flex items-center justify-center shadow-md">
+              <span className="md:hidden min-w-[18px] h-[18px] px-1 rounded-full bg-signal text-[#FAF8F3] font-mono text-[10px] font-bold flex items-center justify-center tabular">
                 {totalAlertsCount}
               </span>
             )}
-          </motion.button>
+          </button>
         </div>
       </div>
 
-      {/* Centro de Notificaciones y Alertas Estilo iOS 27 */}
+      {/* Cajón desplegable de Avisos */}
       <AnimatePresence>
         {showAlertsDrawer && (
           <motion.div
-            initial={{ opacity: 0, height: 0, scale: 0.98 }}
-            animate={{ opacity: 1, height: 'auto', scale: 1 }}
-            exit={{ opacity: 0, height: 0, scale: 0.98 }}
-            transition={{ type: 'spring', damping: 26, stiffness: 320 }}
-            className="overflow-hidden mt-3 pt-2"
+            initial={{ opacity: 0, height: 0 }}
+            animate={{ opacity: 1, height: 'auto' }}
+            exit={{ opacity: 0, height: 0 }}
+            transition={{ duration: 0.2 }}
+            className="overflow-hidden border-t border-line bg-plate"
           >
-            <div className="max-w-7xl mx-auto p-4 sm:p-5 rounded-[28px] glass-ios-elevated border border-rose-500/25 shadow-ambient space-y-3">
-              <div className="flex items-center justify-between border-b border-white/10 pb-2.5">
-                <div className="flex items-center gap-2 text-rose-300 font-bold text-sm sm:text-base font-display">
-                  <ShieldAlert className="w-4.5 h-4.5 text-rose-400" />
-                  <span>Centro de Avisos & Vencimientos</span>
+            <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 space-y-3">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <span className="font-mono text-[11px] uppercase tracking-[0.14em] text-ink-muted">
+                    Centro de Avisos
+                  </span>
+                  <span className="font-mono text-[11px] font-bold px-2 py-0.5 rounded-md bg-recessed text-ink tabular">
+                    {totalAlertsCount}
+                  </span>
                 </div>
                 <button
+                  type="button"
                   onClick={() => setShowAlertsDrawer(false)}
-                  className="text-xs text-slate-400 hover:text-white px-2.5 py-1 bg-white/10 hover:bg-white/20 rounded-full transition-colors touch-press"
+                  className="min-h-[40px] min-w-[40px] rounded-xl bg-recessed hover:bg-elevated border border-line text-ink-secondary hover:text-ink flex items-center justify-center touch-press"
+                  aria-label="Cerrar avisos"
                 >
-                  Cerrar
+                  <X className="w-4 h-4" />
                 </button>
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5 max-h-64 overflow-y-auto pr-1 no-scrollbar">
-                {/* Garantías Críticas */}
-                {alerts.criticalItems?.map(item => (
-                  <div
-                    key={item.id}
-                    onClick={() => { setShowAlertsDrawer(false); onNavigate('documents'); }}
-                    className="p-3.5 rounded-2xl bg-rose-950/30 border border-rose-500/30 flex items-start gap-3 cursor-pointer hover:bg-rose-900/30 transition-all touch-press"
-                  >
-                    <AlertCircle className="w-5 h-5 text-rose-400 flex-shrink-0 mt-0.5" />
-                    <div className="flex-1 min-w-0">
-                      <p className="text-sm font-semibold text-rose-100 truncate">{item.title}</p>
-                      <p className="text-xs text-rose-300/80 mt-0.5">
-                        {item.daysLeft <= 0 ? '¡Garantía / Póliza VENCIDA!' : `Vence en ${item.daysLeft} días`}
-                      </p>
-                    </div>
-                  </div>
-                ))}
+              {totalAlertsCount === 0 ? (
+                <div className="py-4 px-4 rounded-2xl bg-recessed/70 border border-line flex items-center gap-3 text-sm text-ink-secondary">
+                  <CheckCircle2 className="w-5 h-5 text-moss flex-shrink-0" />
+                  <span>Todo en orden. Sin garantías próximas a vencer ni roturas de stock.</span>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5 max-h-64 overflow-y-auto no-scrollbar">
+                  {alerts.criticalItems?.map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => {
+                        setShowAlertsDrawer(false);
+                        onNavigate('documents');
+                      }}
+                      className="p-3.5 rounded-2xl bg-signal-soft border border-signal/30 text-left flex items-start gap-3 hover:border-signal transition-colors touch-press"
+                    >
+                      <AlertCircle className="w-4 h-4 text-signal flex-shrink-0 mt-0.5" />
+                      <div className="min-w-0">
+                        <p className="text-sm font-semibold text-ink truncate">{item.title}</p>
+                        <p className="font-mono text-[11px] text-signal mt-0.5">
+                          {item.daysLeft <= 0 ? 'Vencido' : `Vence en ${item.daysLeft} d`}
+                        </p>
+                      </div>
+                    </button>
+                  ))}
 
-                {/* Garantías de Aviso */}
-                {alerts.warningItems?.map(item => (
-                  <div
-                    key={item.id}
-                    onClick={() => { setShowAlertsDrawer(false); onNavigate('documents'); }}
-                    className="p-3.5 rounded-2xl bg-amber-950/30 border border-amber-500/30 flex items-start gap-3 cursor-pointer hover:bg-amber-900/30 transition-all touch-press"
-                  >
-                    <AlertTriangle className="w-5 h-5 text-amber-400 flex-shrink-0 mt-0.5" />
-                    <div className="flex-1 min-w-0">
-                      <p className="text-sm font-semibold text-amber-100 truncate">{item.title}</p>
-                      <p className="text-xs text-amber-300/80 mt-0.5">Próximo vencimiento: {item.daysLeft} días restantes</p>
-                    </div>
-                  </div>
-                ))}
+                  {alerts.warningItems?.map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => {
+                        setShowAlertsDrawer(false);
+                        onNavigate('documents');
+                      }}
+                      className="p-3.5 rounded-2xl bg-ochre-soft border border-ochre/30 text-left flex items-start gap-3 hover:border-ochre transition-colors touch-press"
+                    >
+                      <AlertTriangle className="w-4 h-4 text-ochre flex-shrink-0 mt-0.5" />
+                      <div className="min-w-0">
+                        <p className="text-sm font-semibold text-ink truncate">{item.title}</p>
+                        <p className="font-mono text-[11px] text-ochre mt-0.5">
+                          Quedan {item.daysLeft} d
+                        </p>
+                      </div>
+                    </button>
+                  ))}
 
-                {/* Stock Despensa */}
-                {alerts.lowStockItems?.map(item => (
-                  <div
-                    key={item.id}
-                    onClick={() => { setShowAlertsDrawer(false); onNavigate('meals'); }}
-                    className="p-3.5 rounded-2xl bg-cyan-950/30 border border-cyan-500/30 flex items-start gap-3 cursor-pointer hover:bg-cyan-900/30 transition-all touch-press"
-                  >
-                    <Package className="w-5 h-5 text-cyan-400 flex-shrink-0 mt-0.5" />
-                    <div className="flex-1 min-w-0">
-                      <p className="text-sm font-semibold text-cyan-100 truncate">{item.name}</p>
-                      <p className="text-xs text-cyan-300/80 mt-0.5">Stock agotado en {item.zone} (0 {item.unit})</p>
-                    </div>
-                  </div>
-                ))}
-
-                {totalAlertsCount === 0 && (
-                  <div className="col-span-full py-4 text-center text-slate-400 text-sm">
-                    ✨ ¡Todo en orden! No hay garantías próximas a vencer ni productos agotados.
-                  </div>
-                )}
-              </div>
+                  {alerts.lowStockItems?.map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => {
+                        setShowAlertsDrawer(false);
+                        onNavigate('meals');
+                      }}
+                      className="p-3.5 rounded-2xl bg-cobalt-soft border border-cobalt/30 text-left flex items-start gap-3 hover:border-cobalt transition-colors touch-press"
+                    >
+                      <Package className="w-4 h-4 text-cobalt flex-shrink-0 mt-0.5" />
+                      <div className="min-w-0">
+                        <p className="text-sm font-semibold text-ink truncate">{item.name}</p>
+                        <p className="font-mono text-[11px] text-cobalt mt-0.5">
+                          Stock: {item.quantity} {item.unit} ({item.zone})
+                        </p>
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
           </motion.div>
         )}
       </AnimatePresence>
 
-      {/* Modal de Base de Datos y Persistencia */}
       <DatabaseStatusModal
         isOpen={showDbModal}
         onClose={() => setShowDbModal(false)}
+        onOpenShortcuts={() => {
+          setShowDbModal(false);
+          onNavigate('finance', { tab: 'expenses', subTab: 'shortcuts' });
+        }}
       />
     </header>
   );
 }
 
 export default memo(HeaderComponent);
-

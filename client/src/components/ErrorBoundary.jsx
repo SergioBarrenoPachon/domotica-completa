@@ -12,7 +12,7 @@ export default class ErrorBoundary extends React.Component {
   }
 
   componentDidCatch(error, errorInfo) {
-    console.error('[ErrorBoundary caught an error]:', error, errorInfo);
+    console.error('[ErrorBoundary]:', error, errorInfo);
   }
 
   handleReset = () => {
@@ -27,33 +27,36 @@ export default class ErrorBoundary extends React.Component {
   render() {
     if (this.state.hasError) {
       return (
-        <div className="glass-ios-elevated p-7 sm:p-9 rounded-[32px] border border-ios-rose/30 shadow-ios-diffuse text-center max-w-lg mx-auto my-8 sm:my-12 space-y-5 relative overflow-hidden">
-          <div className="w-16 h-16 rounded-2xl bg-ios-rose/15 text-ios-rose flex items-center justify-center mx-auto border border-ios-rose/30 shadow-lg shadow-rose-950/30">
-            <AlertCircle className="w-8 h-8 stroke-[2]" />
+        <div className="atelier-plate p-7 sm:p-9 rounded-3xl border border-signal/35 text-center max-w-lg mx-auto my-10 space-y-5">
+          <div className="w-14 h-14 rounded-2xl bg-signal-soft text-signal flex items-center justify-center mx-auto border border-signal/30">
+            <AlertCircle className="w-7 h-7" />
           </div>
           <div>
-            <h3 className="text-xl sm:text-2xl font-bold text-white tracking-tight">
-              {this.props.fallbackTitle || 'Hubo un problema al cargar esta sección'}
+            <h3 className="font-editorial text-2xl sm:text-3xl text-ink">
+              {this.props.fallbackTitle || 'Error al cargar esta sección'}
             </h3>
-            <p className="text-sm text-white/60 mt-1.5">
+            <p className="text-sm text-ink-secondary mt-2">
               {this.state.error?.message || 'Error inesperado al renderizar la vista.'}
             </p>
             {this.state.error && (
-              <details className="text-left text-[11px] bg-black/40 p-3 mt-4 rounded-2xl text-ios-rose font-mono overflow-auto max-h-36 border border-ios-rose/20">
-                <summary className="cursor-pointer text-white/50 text-xs hover:text-white font-sans">Ver detalles técnicos del error</summary>
-                <pre className="mt-2 whitespace-pre-wrap text-[10px] text-white/70">{this.state.error.stack || String(this.state.error)}</pre>
+              <details className="text-left text-xs bg-recessed p-3.5 mt-4 rounded-xl text-signal font-mono overflow-auto max-h-36 border border-line">
+                <summary className="cursor-pointer text-ink-muted font-sans font-semibold">
+                  Detalles técnicos
+                </summary>
+                <pre className="mt-2 whitespace-pre-wrap text-[11px] text-ink-secondary">
+                  {this.state.error.stack || String(this.state.error)}
+                </pre>
               </details>
             )}
           </div>
-          <div className="pt-2">
-            <button
-              onClick={this.handleReset}
-              className="px-6 py-3 rounded-2xl bg-white text-black font-semibold text-sm flex items-center justify-center gap-2 mx-auto shadow-ios-ambient active:scale-95 transition-all"
-            >
-              <RefreshCw className="w-4 h-4" />
-              <span>Recargar y recuperar vista</span>
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={this.handleReset}
+            className="min-h-touch px-6 py-3 rounded-xl bg-ink text-plate font-semibold text-sm inline-flex items-center justify-center gap-2 touch-press"
+          >
+            <RefreshCw className="w-4 h-4" />
+            <span>Reintentar</span>
+          </button>
         </div>
       );
     }

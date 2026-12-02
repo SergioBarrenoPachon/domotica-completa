@@ -350,15 +350,16 @@ class PostgresService {
         }
       }
 
-      // 2. Transacciones maestras (con tramos históricos y futuros)
+      // 2. Transacciones maestras (con tramos históricos/futuros y pagas extras)
       if (Array.isArray(finance.transactions)) {
+        const activeIds = finance.transactions.map((t) => t.id).filter(Boolean);
         for (const tx of finance.transactions) {
           await client.query(
             `INSERT INTO transacciones_finanzas (
                id, titulo, importe, tipo, categoria, frecuencia, dia_mes, mes_anio, 
                activo, fecha_inicio, fecha_fin, es_indefinido, incremento_anual_pct, 
-               prestamo_id, notas, extra_data, tramos
-             ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
+               prestamo_id, notas, extra_data, tramos, pagas_extras
+             ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
              ON CONFLICT (id) DO UPDATE SET
                titulo = EXCLUDED.titulo,
                importe = EXCLUDED.importe,
@@ -375,7 +376,8 @@ class PostgresService {
                prestamo_id = EXCLUDED.prestamo_id,
                notas = EXCLUDED.notas,
                extra_data = EXCLUDED.extra_data,
-               tramos = EXCLUDED.tramos`,
+               tramos = EXCLUDED.tramos,
+               pagas_extras = EXCLUDED.pagas_extras`,
             [
               tx.id,
               tx.title,
@@ -392,9 +394,17 @@ class PostgresService {
               parseFloat(tx.yearlyIncreasePct) || 0,
               tx.loanId || null,
               tx.notes || '',
-              JSON.stringify({ activeMonths: tx.activeMonths, rateSteps: tx.rateSteps, extraPays: tx.extraPays }),
-              JSON.stringify(Array.isArray(tx.rateSteps) ? tx.rateSteps : [])
+              JSON.stringify({ activeMonths: tx.activeMonths, rateSteps: tx.rateSteps, extraPays: tx.extraPays, accountId: tx.accountId, bank: tx.bank }),
+              JSON.stringify(Array.isArray(tx.rateSteps) ? tx.rateSteps : []),
+              JSON.stringify(Array.isArray(tx.extraPays) ? tx.extraPays : [])
             ]
+          );
+        }
+        // Limpiar transacciones huérfanas borradas de app_storage
+        if (activeIds.length > 0) {
+          await client.query(
+            'DELETE FROM transacciones_finanzas WHERE NOT (id = ANY($1::varchar[]))',
+            [activeIds]
           );
         }
       }
@@ -424,8 +434,8 @@ class PostgresService {
         for (const l of finance.loans) {
           const isFamily = Boolean(l.isFamilyLoan || l.type === 'familiar');
           const totalAmortized = parseFloat(l.totalAmortized || (l.repayments ? l.repayments.reduce((s, r) => s + (Number(r.amount) || 0), 0) : 0));
-          const currentBal = l.currentBalance !== undefined 
-            ? parseFloat(l.currentBalance) 
+          const currentBal = l.currentBalance !== undefined
+            ? parseFloat(l.currentBalance)
             : Math.max(0, (parseFloat(l.initialAmount) || 0) - totalAmortized);
 
           await client.query(
@@ -588,6 +598,18 @@ class PostgresService {
         provider: 'Neon Serverless PostgreSQL',
         error: err.message
       };
+    }
+  }
+
+  async close() {
+    if (this.pool) {
+      try {
+        await this.pool.end();
+      } catch (err) {
+        console.error('[PostgreSQL close Error]', err.message);
+      } finally {
+        this.isConnected = false;
+      }
     }
   }
 }

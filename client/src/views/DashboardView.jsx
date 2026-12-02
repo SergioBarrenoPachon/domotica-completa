@@ -1,407 +1,524 @@
-import React, { memo } from 'react';
-import { 
-  UtensilsCrossed, 
-  Landmark, 
-  Lightbulb, 
-  FolderCheck, 
-  ArrowRight, 
-  Sparkles, 
-  ShieldAlert, 
-  Zap, 
-  TrendingUp, 
-  Calendar, 
-  CheckCircle2, 
-  ShoppingCart,
-  ChevronRight
+import React, { memo, useState } from 'react';
+import {
+  ArrowUpRight,
+  Zap,
+  Landmark,
+  UtensilsCrossed,
+  ShieldAlert,
+  Film,
+  Sunrise,
+  Shield,
+  Moon,
+  Sparkles,
+  Check,
+  AlertCircle,
+  AlertTriangle,
+  Package,
+  ShoppingBag,
+  CheckCircle2,
+  Clock
 } from 'lucide-react';
 import { motion } from 'framer-motion';
+import { round2, formatMoney } from '../utils/format';
+import { notify } from '../components/feedback/feedback';
 
-function DashboardViewComponent({ summary, onNavigate, onQuickToggleScene }) {
-  const finance = summary?.finance || { totalIncome: 0, totalExpenses: 0, projectedBalance: 0, currentActualBalance: 0, paidIncome: 0, paidExpenses: 0 };
-  const domotics = summary?.domotics || { activeDevicesCount: 0, totalDevicesCount: 0, totalPowerWatts: 0 };
-  const meals = summary?.meals || { today: null, shoppingPendingCount: 0 };
-  const alerts = summary?.alerts || { criticalCount: 0, warningCount: 0, lowStockPantryCount: 0 };
+function getSceneIcon(iconName) {
+  switch (iconName) {
+    case 'Film': return Film;
+    case 'Sunrise': return Sunrise;
+    case 'Shield': return Shield;
+    case 'Moon': return Moon;
+    default: return Sparkles;
+  }
+}
 
-  const round2 = (val) => Math.round((Number(val) || 0) * 100) / 100;
+function DashboardViewComponent({
+  summary,
+  loading,
+  onNavigate,
+  onQuickToggleScene,
+  onRefreshDashboard,
+  api
+}) {
+  const [togglingShopId, setTogglingShopId] = useState(null);
+
+  const finance = summary?.finance || {
+    totalIncome: 0,
+    totalExpenses: 0,
+    projectedBalance: 0,
+    paidIncome: 0,
+    paidExpenses: 0,
+    totalCashBalance: 0,
+    pendingExpensesCount: 0,
+    pendingExpensesTotal: 0,
+    upcoming7Days: []
+  };
+  const domotics = summary?.domotics || {
+    activeDevicesCount: 0,
+    totalDevicesCount: 0,
+    totalPowerWatts: 0,
+    scenes: []
+  };
+  const meals = summary?.meals || {
+    today: null,
+    shoppingPendingCount: 0,
+    shoppingPreview: []
+  };
+  const alerts = summary?.alerts || {
+    criticalCount: 0,
+    warningCount: 0,
+    criticalItems: [],
+    warningItems: [],
+    lowStockPantryCount: 0,
+    lowStockItems: []
+  };
+
   const totalIncome = round2(finance.totalIncome);
   const totalExpenses = round2(finance.totalExpenses);
   const projectedBalance = round2(totalIncome - totalExpenses);
   const paidIncome = round2(finance.paidIncome);
   const paidExpenses = round2(finance.paidExpenses);
+  const totalCashBalance = round2(finance.totalCashBalance || 0);
+  const upcoming7Days = (finance.upcoming7Days || []).slice(0, 4);
+  const scenes = domotics.scenes || [];
+  const totalAlerts = (alerts.criticalCount || 0) + (alerts.warningCount || 0) + (alerts.lowStockPantryCount || 0);
 
-  const formatMoney = (val) => {
-    if (val === undefined || val === null || val === '') return '0,00';
-    let num = val;
-    if (typeof num === 'string') {
-      let str = num.trim().replace('€', '').trim();
-      if (str.includes('.') && str.includes(',')) {
-        if (str.lastIndexOf('.') < str.lastIndexOf(',')) {
-          str = str.replace(/\./g, '').replace(',', '.');
-        } else {
-          str = str.replace(/,/g, '');
-        }
-      } else if (str.includes(',')) {
-        str = str.replace(',', '.');
-      }
-      num = parseFloat(str);
-    }
-    const safeNum = Math.round((Number(num) || 0) * 100) / 100;
-    return safeNum.toLocaleString('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  };
-
-  const containerVariants = {
-    hidden: { opacity: 0 },
-    show: {
-      opacity: 1,
-      transition: { staggerChildren: 0.07 }
+  const handleQuickCheckShop = async (item) => {
+    if (!api || togglingShopId) return;
+    try {
+      setTogglingShopId(item.id);
+      await api.toggleShoppingItem(item.id, !item.checked);
+      notify.success(`«${item.name}» marcado como comprado`);
+      if (onRefreshDashboard) onRefreshDashboard();
+    } catch (err) {
+      notify.error(err.message || 'No se pudo actualizar la compra');
+    } finally {
+      setTogglingShopId(null);
     }
   };
 
-  const itemVariants = {
-    hidden: { opacity: 0, y: 14 },
-    show: { opacity: 1, y: 0, transition: { type: 'spring', damping: 24, stiffness: 320 } }
-  };
+  if (loading && !summary) {
+    return (
+      <div className="space-y-5 animate-pulse">
+        <div className="h-24 rounded-3xl bg-plate border border-line" />
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+          <div className="lg:col-span-7 h-72 rounded-3xl bg-plate border border-line" />
+          <div className="lg:col-span-5 h-72 rounded-3xl bg-plate border border-line" />
+        </div>
+      </div>
+    );
+  }
+
+  const paidIncomePct = totalIncome > 0 ? Math.min(100, Math.round((paidIncome / totalIncome) * 100)) : 0;
+  const paidExpensePct = totalExpenses > 0 ? Math.min(100, Math.round((paidExpenses / totalExpenses) * 100)) : 0;
 
   return (
     <motion.div
-      variants={containerVariants}
-      initial="hidden"
-      animate="show"
-      className="space-y-5 sm:space-y-6 pb-20"
+      initial={{ opacity: 0, y: 8 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.22 }}
+      className="space-y-5"
     >
-      {/* 1. Quick KPI Widgets Row */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-3 sm:gap-4">
-        
-        {/* KPI: Domótica */}
-        <motion.div
-          variants={itemVariants}
-          whileTap={{ scale: 0.97 }}
-          onClick={() => onNavigate('domotics')}
-          className="glass-ios p-4 sm:p-5 rounded-[24px] sm:rounded-[28px] border border-white/12 hover:border-cyan-400/40 cursor-pointer transition-all touch-press group shadow-ambient-sm relative overflow-hidden"
+      {/* 1. BANDA DE TELEMETRÍA EN VIVO (Un solo instrumento unificado, cero redundancia) */}
+      <div className="atelier-plate rounded-[24px] overflow-hidden grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 divide-x divide-line">
+        <button
+          type="button"
+          onClick={() => onNavigate('finance')}
+          className="p-4 sm:p-5 text-left hover:bg-recessed/40 transition-colors touch-press group"
         >
           <div className="flex items-center justify-between">
-            <div className="w-10 h-10 rounded-2xl bg-cyan-500/15 text-cyan-300 flex items-center justify-center border border-cyan-400/25 group-hover:scale-105 transition-transform shadow-inner-light">
-              <Zap className="w-5 h-5" />
-            </div>
-            <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-white/[0.08] text-slate-300 border border-white/10 font-mono">
+            <span className="font-mono text-[10.5px] uppercase tracking-[0.14em] text-ink-muted">
+              Caja Bancos
+            </span>
+            <ArrowUpRight className="w-4 h-4 text-ink-muted group-hover:text-ink transition-colors" />
+          </div>
+          <p className="font-mono text-2xl sm:text-[28px] font-bold text-ink tabular tracking-tight mt-2">
+            {formatMoney(totalCashBalance)}€
+          </p>
+          <p className="font-mono text-[11px] text-ink-muted mt-1 tabular">
+            {finance.pendingExpensesCount || 0} recibos pend.
+          </p>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => onNavigate('finance')}
+          className="p-4 sm:p-5 text-left hover:bg-recessed/40 transition-colors touch-press group"
+        >
+          <div className="flex items-center justify-between">
+            <span className="font-mono text-[10.5px] uppercase tracking-[0.14em] text-ink-muted">
+              Previsión Mes
+            </span>
+            <ArrowUpRight className="w-4 h-4 text-ink-muted group-hover:text-ink transition-colors" />
+          </div>
+          <p className={`font-mono text-2xl sm:text-[28px] font-bold tabular tracking-tight mt-2 ${projectedBalance >= 0 ? 'text-moss' : 'text-signal'}`}>
+            {projectedBalance >= 0 ? `+${formatMoney(projectedBalance)}€` : `${formatMoney(projectedBalance)}€`}
+          </p>
+          <p className="font-mono text-[11px] text-ink-muted mt-1 tabular">
+            +{formatMoney(totalIncome)}€ / -{formatMoney(totalExpenses)}€
+          </p>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => onNavigate('domotics')}
+          className="p-4 sm:p-5 text-left hover:bg-recessed/40 transition-colors touch-press group"
+        >
+          <div className="flex items-center justify-between">
+            <span className="font-mono text-[10.5px] uppercase tracking-[0.14em] text-ink-muted">
+              Domótica
+            </span>
+            <span className="font-mono text-[11px] font-bold text-ochre tabular">
               {domotics.totalPowerWatts} W
             </span>
           </div>
-          <p className="text-2xl sm:text-3xl font-bold text-white mt-3 font-display tracking-tight">
-            {domotics.activeDevicesCount} <span className="text-xs sm:text-sm font-normal text-slate-400">/ {domotics.totalDevicesCount} ON</span>
+          <p className="font-mono text-2xl sm:text-[28px] font-bold text-ink tabular tracking-tight mt-2">
+            {domotics.activeDevicesCount}
+            <span className="text-base font-normal text-ink-muted">/{domotics.totalDevicesCount} ON</span>
           </p>
-          <p className="text-xs text-slate-400 truncate mt-0.5 font-medium">Dispositivos Activos</p>
-        </motion.div>
+          <p className="font-mono text-[11px] text-ink-muted mt-1">
+            Estancias en línea
+          </p>
+        </button>
 
-        {/* KPI: Finanzas */}
-        <motion.div
-          variants={itemVariants}
-          whileTap={{ scale: 0.97 }}
-          onClick={() => onNavigate('finance')}
-          className="glass-ios p-4 sm:p-5 rounded-[24px] sm:rounded-[28px] border border-white/12 hover:border-amber-400/40 cursor-pointer transition-all touch-press group shadow-ambient-sm relative overflow-hidden"
+        <button
+          type="button"
+          onClick={() => onNavigate(alerts.criticalCount > 0 ? 'documents' : 'meals')}
+          className="p-4 sm:p-5 text-left hover:bg-recessed/40 transition-colors touch-press group"
         >
           <div className="flex items-center justify-between">
-            <div className="w-10 h-10 rounded-2xl bg-amber-500/15 text-amber-300 flex items-center justify-center border border-amber-400/25 group-hover:scale-105 transition-transform shadow-inner-light">
-              <TrendingUp className="w-5 h-5" />
-            </div>
-            <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/25 font-mono">
-              +{formatMoney(totalIncome)}€
+            <span className="font-mono text-[10.5px] uppercase tracking-[0.14em] text-ink-muted">
+              Atención
             </span>
+            <span
+              className={`w-2 h-2 rounded-full ${
+                alerts.criticalCount > 0 ? 'bg-signal' : totalAlerts > 0 ? 'bg-ochre' : 'bg-moss'
+              }`}
+            />
           </div>
-          <p className="text-2xl sm:text-3xl font-bold text-white mt-3 font-display tracking-tight">
-            {projectedBalance >= 0 ? `+${formatMoney(projectedBalance)}€` : `${formatMoney(projectedBalance)}€`}
+          <p className="font-mono text-2xl sm:text-[28px] font-bold text-ink tabular tracking-tight mt-2">
+            {meals.shoppingPendingCount}
+            <span className="text-base font-normal text-ink-muted"> compra</span>
           </p>
-          <p className="text-xs text-slate-400 truncate mt-0.5 font-medium">Balance Estimado</p>
-        </motion.div>
-
-        {/* KPI: Comidas & Compra */}
-        <motion.div
-          variants={itemVariants}
-          whileTap={{ scale: 0.97 }}
-          onClick={() => onNavigate('meals')}
-          className="glass-ios p-4 sm:p-5 rounded-[24px] sm:rounded-[28px] border border-white/12 hover:border-emerald-400/40 cursor-pointer transition-all touch-press group shadow-ambient-sm relative overflow-hidden"
-        >
-          <div className="flex items-center justify-between">
-            <div className="w-10 h-10 rounded-2xl bg-emerald-500/15 text-emerald-300 flex items-center justify-center border border-emerald-400/25 group-hover:scale-105 transition-transform shadow-inner-light">
-              <ShoppingCart className="w-5 h-5" />
-            </div>
-            <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-white/[0.08] text-slate-300 border border-white/10 font-mono">
-              {meals.shoppingPendingCount} en lista
-            </span>
-          </div>
-          <p className="text-2xl sm:text-3xl font-bold text-white mt-3 font-display tracking-tight truncate">
-            {meals.today?.lunch ? meals.today.lunch.split(' ')[0] : 'Planificado'}
+          <p className="font-mono text-[11px] text-ink-muted mt-1 tabular">
+            {alerts.criticalCount + alerts.warningCount} garantías · {alerts.lowStockPantryCount} stock bajo
           </p>
-          <p className="text-xs text-slate-400 truncate mt-0.5 font-medium">Almuerzo de Hoy</p>
-        </motion.div>
-
-        {/* KPI: Alertas & Garantías */}
-        <motion.div
-          variants={itemVariants}
-          whileTap={{ scale: 0.97 }}
-          onClick={() => onNavigate('documents')}
-          className="glass-ios p-4 sm:p-5 rounded-[24px] sm:rounded-[28px] border border-white/12 hover:border-purple-400/40 cursor-pointer transition-all touch-press group shadow-ambient-sm relative overflow-hidden"
-        >
-          <div className="flex items-center justify-between">
-            <div className="w-10 h-10 rounded-2xl bg-purple-500/15 text-purple-300 flex items-center justify-center border border-purple-400/25 group-hover:scale-105 transition-transform shadow-inner-light">
-              <ShieldAlert className="w-5 h-5" />
-            </div>
-            <span className={`text-[11px] font-bold px-2 py-0.5 rounded-full border ${
-              alerts.criticalCount > 0 
-                ? 'bg-rose-500/20 text-rose-300 border-rose-500/35' 
-                : 'bg-emerald-500/15 text-emerald-300 border-emerald-500/25'
-            }`}>
-              {alerts.criticalCount > 0 ? `${alerts.criticalCount} Urgente` : 'Al Día'}
-            </span>
-          </div>
-          <p className="text-2xl sm:text-3xl font-bold text-white mt-3 font-display tracking-tight">
-            {alerts.criticalCount + alerts.warningCount} <span className="text-xs sm:text-sm font-normal text-slate-400">Avisos</span>
-          </p>
-          <p className="text-xs text-slate-400 truncate mt-0.5 font-medium">Vencimientos & Stock</p>
-        </motion.div>
+        </button>
       </div>
 
-      {/* 2. GRID CENTRAL: 4 GRANDES TARJETAS BENTO ESTILO APPLE iOS 27 */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-6">
-        
-        {/* TARJETA 1: PLANIFICADOR DE COMIDAS E INVENTARIO */}
-        <motion.div
-          variants={itemVariants}
-          whileHover={{ y: -3 }}
-          className="relative overflow-hidden glass-ios p-6 sm:p-8 rounded-[32px] sm:rounded-[36px] border border-white/12 shadow-ambient group flex flex-col justify-between bg-[radial-gradient(ellipse_at_top_right,rgba(16,185,129,0.12),transparent_65%)]"
-        >
-          <div>
-            <div className="flex items-center justify-between gap-3">
-              <div className="flex items-center gap-3.5">
-                <div className="w-13 h-13 sm:w-14 sm:h-14 rounded-2xl sm:rounded-[22px] bg-emerald-500/15 text-emerald-300 flex items-center justify-center border border-emerald-400/25 shadow-inner-light flex-shrink-0">
-                  <UtensilsCrossed className="w-6 h-6 sm:w-7 sm:h-7" />
-                </div>
-                <div>
-                  <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-400 font-display block">
-                    Cocina & Nutrición
-                  </span>
-                  <h2 className="text-xl sm:text-2xl font-bold text-white font-display tracking-tight mt-0.5">
-                    Planificador & Despensa
-                  </h2>
-                </div>
+      {/* 2. PANEL DE MANDO OPERATIVO ASIMÉTRICO */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+        {/* BLOQUE A (7 cols): ESCENAS DOMÓTICAS + TESORERÍA INMEDIATA */}
+        <div className="lg:col-span-7 space-y-5">
+          {/* A1: Escenas Domóticas reales en 1 toque */}
+          <section className="atelier-plate rounded-[24px] p-5 sm:p-6 space-y-4">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5">
+                <span className="font-mono text-[11px] font-bold text-signal">04</span>
+                <h2 className="font-editorial text-2xl text-ink leading-none">Escenas del Hogar</h2>
               </div>
-
-              <span className="text-2xl sm:text-3xl p-2 rounded-2xl bg-white/[0.05] border border-white/10">🍲</span>
+              <button
+                type="button"
+                onClick={() => onNavigate('domotics')}
+                className="min-h-[40px] px-3 rounded-xl bg-recessed hover:bg-elevated border border-line text-xs font-semibold text-ink-secondary hover:text-ink flex items-center gap-1.5 touch-press"
+              >
+                <span>Estancias</span>
+                <ArrowUpRight className="w-3.5 h-3.5" />
+              </button>
             </div>
 
-            <p className="text-slate-300 text-sm mt-4 leading-relaxed font-normal">
-              Organiza los menús de la semana, controla el stock en nevera y genera automáticamente la lista de la compra contrastando ingredientes.
-            </p>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+              {scenes.map((scene) => {
+                const Icon = getSceneIcon(scene.icon);
+                return (
+                  <button
+                    key={scene.id}
+                    type="button"
+                    onClick={() => onQuickToggleScene(scene.id)}
+                    className={`min-h-[92px] p-3.5 rounded-2xl border text-left flex flex-col justify-between transition-all touch-press hardware-key ${
+                      scene.active
+                        ? 'bg-ink text-plate border-ink'
+                        : 'bg-recessed/70 hover:bg-elevated text-ink border-line hover:border-line-strong'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between w-full">
+                      <Icon className={`w-4 h-4 ${scene.active ? 'text-signal' : 'text-ink-secondary'}`} />
+                      <span
+                        className={`w-2 h-2 rounded-full ${
+                          scene.active ? 'bg-signal' : 'bg-line-strong'
+                        }`}
+                      />
+                    </div>
+                    <div className="mt-3">
+                      <p className="text-xs sm:text-sm font-bold leading-tight truncate">{scene.name}</p>
+                      <p className={`text-[10.5px] truncate mt-0.5 ${scene.active ? 'opacity-70' : 'text-ink-muted'}`}>
+                        {scene.active ? 'Activa' : 'Ejecutar'}
+                      </p>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
 
-            {/* Live Today Preview Capsule */}
-            {meals.today && (
-              <div className="mt-4 p-4 rounded-2xl sm:rounded-3xl bg-white/[0.04] border border-white/10 space-y-1.5 shadow-inner-light">
-                <div className="flex items-center justify-between text-xs text-slate-400">
-                  <span className="font-semibold text-emerald-300">Menú de hoy ({meals.today.label}):</span>
-                  <span className="text-[11px] text-slate-400">{meals.shoppingPendingCount} pendientes en compra</span>
+          {/* A2: Flujo de Tesorería + Próximos 7 días */}
+          <section className="atelier-plate rounded-[24px] p-5 sm:p-6 space-y-4">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5">
+                <span className="font-mono text-[11px] font-bold text-ochre">03</span>
+                <h2 className="font-editorial text-2xl text-ink leading-none">Tesorería del Mes</h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => onNavigate('finance')}
+                className="min-h-[40px] px-3 rounded-xl bg-recessed hover:bg-elevated border border-line text-xs font-semibold text-ink-secondary hover:text-ink flex items-center gap-1.5 touch-press"
+              >
+                <span>Abrir Economía</span>
+                <ArrowUpRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+
+            {/* Barras de ejecución del mes */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="p-3.5 rounded-2xl bg-recessed/70 border border-line space-y-2">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="text-ink-secondary font-medium">Ingresos cobrados</span>
+                  <span className="font-mono font-bold text-moss tabular">{paidIncomePct}%</span>
                 </div>
-                <p className="text-sm font-medium text-white truncate flex items-center gap-1.5">
-                  <span className="text-emerald-400 text-xs">🍽️ Comida:</span> 
-                  <span>{meals.today.lunch}</span>
+                <div className="h-2 rounded-full bg-plate border border-line overflow-hidden">
+                  <div className="h-full bg-moss rounded-full transition-all duration-500" style={{ width: `${paidIncomePct}%` }} />
+                </div>
+                <p className="font-mono text-xs text-ink-muted tabular">
+                  <strong className="text-ink">+{formatMoney(paidIncome)}€</strong> de +{formatMoney(totalIncome)}€
                 </p>
-                <p className="text-sm font-medium text-white truncate flex items-center gap-1.5">
-                  <span className="text-indigo-400 text-xs">🌙 Cena:</span> 
-                  <span>{meals.today.dinner}</span>
+              </div>
+
+              <div className="p-3.5 rounded-2xl bg-recessed/70 border border-line space-y-2">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="text-ink-secondary font-medium">Gastos liquidados</span>
+                  <span className="font-mono font-bold text-ochre tabular">{paidExpensePct}%</span>
+                </div>
+                <div className="h-2 rounded-full bg-plate border border-line overflow-hidden">
+                  <div className="h-full bg-ochre rounded-full transition-all duration-500" style={{ width: `${paidExpensePct}%` }} />
+                </div>
+                <p className="font-mono text-xs text-ink-muted tabular">
+                  <strong className="text-ink">-{formatMoney(paidExpenses)}€</strong> de -{formatMoney(totalExpenses)}€
                 </p>
+              </div>
+            </div>
+
+            {/* Próximos recibos en 7 días */}
+            <div className="space-y-2 pt-1">
+              <div className="flex items-center justify-between">
+                <span className="font-mono text-[10.5px] uppercase tracking-[0.14em] text-ink-muted flex items-center gap-1.5">
+                  <Clock className="w-3.5 h-3.5" />
+                  Próximos 7 días
+                </span>
+                {upcoming7Days.length > 0 && (
+                  <span className="font-mono text-xs font-bold text-signal tabular">
+                    -{formatMoney(finance.upcoming7DaysTotal || 0)}€
+                  </span>
+                )}
+              </div>
+
+              {upcoming7Days.length === 0 ? (
+                <div className="p-3.5 rounded-2xl bg-recessed/50 border border-line text-xs text-ink-muted flex items-center gap-2">
+                  <CheckCircle2 className="w-4 h-4 text-moss flex-shrink-0" />
+                  <span>Sin cargos pendientes previstos para los próximos 7 días.</span>
+                </div>
+              ) : (
+                <div className="divide-y divide-line rounded-2xl border border-line overflow-hidden bg-elevated/40">
+                  {upcoming7Days.map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => onNavigate('finance')}
+                      className="w-full min-h-[48px] px-3.5 py-2.5 flex items-center justify-between gap-3 text-left hover:bg-recessed/50 transition-colors"
+                    >
+                      <div className="min-w-0">
+                        <p className="text-sm font-semibold text-ink truncate">{item.title}</p>
+                        <p className="font-mono text-[11px] text-ink-muted">
+                          Día {item.dayOfMonth} · {item.bankName || item.category}
+                        </p>
+                      </div>
+                      <span className="font-mono text-sm font-bold text-signal tabular flex-shrink-0">
+                        -{formatMoney(item.amount)}€
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          </section>
+        </div>
+
+        {/* BLOQUE B (5 cols): MENÚ DE HOY + COMPRA EN 1 TOQUE + VIGILANCIA */}
+        <div className="lg:col-span-5 space-y-5">
+          {/* B1: Menú de hoy y lista rápida táctil */}
+          <section className="atelier-plate rounded-[24px] p-5 sm:p-6 space-y-4">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5">
+                <span className="font-mono text-[11px] font-bold text-moss">02</span>
+                <h2 className="font-editorial text-2xl text-ink leading-none">
+                  Cocina · {meals.today?.label || 'Hoy'}
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => onNavigate('meals')}
+                className="min-h-[40px] px-3 rounded-xl bg-recessed hover:bg-elevated border border-line text-xs font-semibold text-ink-secondary hover:text-ink flex items-center gap-1.5 touch-press"
+              >
+                <span>Plan</span>
+                <ArrowUpRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+
+            {meals.today && (
+              <div className="divide-y divide-line rounded-2xl border border-line bg-recessed/45 overflow-hidden">
+                {[
+                  { label: 'Desayuno', value: meals.today.breakfast },
+                  { label: 'Comida', value: meals.today.lunch, highlight: true },
+                  { label: 'Cena', value: meals.today.dinner }
+                ].map((slot) => (
+                  <div key={slot.label} className="px-3.5 py-2.5 flex items-baseline gap-3">
+                    <span className="font-mono text-[10px] uppercase tracking-[0.12em] text-ink-muted w-20 flex-shrink-0">
+                      {slot.label}
+                    </span>
+                    <p className={`text-sm truncate ${slot.highlight ? 'font-bold text-ink' : 'text-ink-secondary'}`}>
+                      {slot.value || 'Sin asignar'}
+                    </p>
+                  </div>
+                ))}
               </div>
             )}
-          </div>
 
-          <div className="mt-6 pt-2">
-            <button
-              onClick={() => onNavigate('meals')}
-              className="w-full min-h-touch px-5 py-3.5 rounded-2xl sm:rounded-[22px] bg-white/[0.10] hover:bg-white/[0.18] text-white font-bold text-sm sm:text-base flex items-center justify-center gap-2 transition-all touch-press border border-white/15 shadow-inner-light"
-            >
-              <span>Abrir Planificador</span>
-              <ArrowRight className="w-4 h-4 sm:w-5 sm:h-5 text-emerald-400" />
-            </button>
-          </div>
-        </motion.div>
-
-        {/* TARJETA 2: ECONOMÍA DOMÉSTICA */}
-        <motion.div
-          variants={itemVariants}
-          whileHover={{ y: -3 }}
-          className="relative overflow-hidden glass-ios p-6 sm:p-8 rounded-[32px] sm:rounded-[36px] border border-white/12 shadow-ambient group flex flex-col justify-between bg-[radial-gradient(ellipse_at_top_right,rgba(245,158,11,0.12),transparent_65%)]"
-        >
-          <div>
-            <div className="flex items-center justify-between gap-3">
-              <div className="flex items-center gap-3.5">
-                <div className="w-13 h-13 sm:w-14 sm:h-14 rounded-2xl sm:rounded-[22px] bg-amber-500/15 text-amber-300 flex items-center justify-center border border-amber-400/25 shadow-inner-light flex-shrink-0">
-                  <Landmark className="w-6 h-6 sm:w-7 sm:h-7" />
-                </div>
-                <div>
-                  <span className="text-[11px] font-bold uppercase tracking-wider text-amber-400 font-display block">
-                    Finanzas & Recurrencias
-                  </span>
-                  <h2 className="text-xl sm:text-2xl font-bold text-white font-display tracking-tight mt-0.5">
-                    Economía Doméstica
-                  </h2>
-                </div>
-              </div>
-
-              <span className="text-2xl sm:text-3xl p-2 rounded-2xl bg-white/[0.05] border border-white/10">💶</span>
-            </div>
-
-            <p className="text-slate-300 text-sm mt-4 leading-relaxed font-normal">
-              Gestión mensual con motor de ingresos y gastos periódicos, sistema de excepciones puntuales de este mes y control de pagos.
-            </p>
-
-            {/* Financial Progress Bar Capsule */}
-            <div className="mt-4 p-4 rounded-2xl sm:rounded-3xl bg-white/[0.04] border border-white/10 space-y-2.5 shadow-inner-light">
-              <div className="flex justify-between items-center text-xs">
-                <span className="text-slate-400">Proyección del mes:</span>
-                <span className="font-bold text-white font-mono">
-                  {formatMoney(totalIncome)}€ - {formatMoney(totalExpenses)}€ = <span className={projectedBalance >= 0 ? 'text-emerald-400' : 'text-rose-400'}>{projectedBalance >= 0 ? `+${formatMoney(projectedBalance)}€` : `${formatMoney(projectedBalance)}€`}</span>
+            {/* Compra rápida en 1 toque */}
+            <div className="space-y-2 pt-1">
+              <div className="flex items-center justify-between">
+                <span className="font-mono text-[10.5px] uppercase tracking-[0.14em] text-ink-muted flex items-center gap-1.5">
+                  <ShoppingBag className="w-3.5 h-3.5" />
+                  Lista rápida ({meals.shoppingPendingCount})
                 </span>
+                <button
+                  type="button"
+                  onClick={() => onNavigate('meals')}
+                  className="text-xs font-semibold text-moss hover:underline"
+                >
+                  Ver toda
+                </button>
               </div>
-              <div className="w-full bg-black/40 h-2.5 rounded-full overflow-hidden flex border border-white/5">
-                <div
-                  className="bg-emerald-500 h-full rounded-full transition-all duration-500"
-                  style={{ width: `${totalIncome > 0 ? Math.min(100, (paidIncome / totalIncome) * 100) : 0}%` }}
-                  title="Ingresos Cobrados"
-                />
-                <div
-                  className="bg-amber-500 h-full rounded-full transition-all duration-500"
-                  style={{ width: `${totalIncome > 0 ? Math.min(100, (paidExpenses / totalIncome) * 100) : 0}%` }}
-                  title="Gastos Pagados"
-                />
-              </div>
-              <div className="flex justify-between text-[11px] text-slate-400 font-mono">
-                <span className="text-emerald-300 font-medium">Cobrado: +{formatMoney(paidIncome)}€</span>
-                <span className="text-amber-300 font-medium">Pagado: -{formatMoney(paidExpenses)}€</span>
-              </div>
-            </div>
-          </div>
 
-          <div className="mt-6 pt-2">
-            <button
-              onClick={() => onNavigate('finance')}
-              className="w-full min-h-touch px-5 py-3.5 rounded-2xl sm:rounded-[22px] bg-white/[0.10] hover:bg-white/[0.18] text-white font-bold text-sm sm:text-base flex items-center justify-center gap-2 transition-all touch-press border border-white/15 shadow-inner-light"
-            >
-              <span>Ver Balance y Transacciones</span>
-              <ArrowRight className="w-4 h-4 sm:w-5 sm:h-5 text-amber-400" />
-            </button>
-          </div>
-        </motion.div>
-
-        {/* TARJETA 3: DOMÓTICA Y HOGAR */}
-        <motion.div
-          variants={itemVariants}
-          whileHover={{ y: -3 }}
-          className="relative overflow-hidden glass-ios p-6 sm:p-8 rounded-[32px] sm:rounded-[36px] border border-white/12 shadow-ambient group flex flex-col justify-between bg-[radial-gradient(ellipse_at_top_right,rgba(6,182,212,0.12),transparent_65%)]"
-        >
-          <div>
-            <div className="flex items-center justify-between gap-3">
-              <div className="flex items-center gap-3.5">
-                <div className="w-13 h-13 sm:w-14 sm:h-14 rounded-2xl sm:rounded-[22px] bg-cyan-500/15 text-cyan-300 flex items-center justify-center border border-cyan-400/25 shadow-inner-light flex-shrink-0">
-                  <Lightbulb className="w-6 h-6 sm:w-7 sm:h-7" />
+              {meals.shoppingPreview?.length > 0 ? (
+                <div className="space-y-1.5">
+                  {meals.shoppingPreview.map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      disabled={togglingShopId === item.id}
+                      onClick={() => handleQuickCheckShop(item)}
+                      className="w-full min-h-[48px] px-3 py-2 rounded-xl bg-recessed/60 hover:bg-elevated border border-line flex items-center justify-between gap-3 text-left transition-colors touch-press disabled:opacity-50"
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <span className="w-6 h-6 rounded-lg border-2 border-line-strong flex items-center justify-center flex-shrink-0 text-transparent hover:border-moss">
+                          <Check className="w-3.5 h-3.5" />
+                        </span>
+                        <span className="text-sm font-medium text-ink truncate">{item.name}</span>
+                      </div>
+                      <span className="font-mono text-[11px] text-ink-muted flex-shrink-0">
+                        {item.quantity}
+                      </span>
+                    </button>
+                  ))}
                 </div>
-                <div>
-                  <span className="text-[11px] font-bold uppercase tracking-wider text-cyan-400 font-display block">
-                    Smart Home & eWeLink
-                  </span>
-                  <h2 className="text-xl sm:text-2xl font-bold text-white font-display tracking-tight mt-0.5">
-                    Domótica y Hogar
-                  </h2>
+              ) : (
+                <div className="p-3 rounded-xl bg-recessed/50 border border-line text-xs text-ink-muted">
+                  Lista de la compra vacía.
                 </div>
-              </div>
-
-              <span className="text-2xl sm:text-3xl p-2 rounded-2xl bg-white/[0.05] border border-white/10">💡</span>
+              )}
             </div>
+          </section>
 
-            <p className="text-slate-300 text-sm mt-4 leading-relaxed font-normal">
-              Control de estancias, reguladores de iluminación, persianas motorizadas y sincronización con Sonoff / eWeLink y Home Assistant.
-            </p>
-
-            {/* Quick Scenes Buttons */}
-            <div className="mt-4 grid grid-cols-2 gap-2.5">
+          {/* B2: Vigilancia de Garantías y Stock */}
+          <section className="atelier-plate rounded-[24px] p-5 sm:p-6 space-y-3.5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5">
+                <span className="font-mono text-[11px] font-bold text-plum">05</span>
+                <h2 className="font-editorial text-2xl text-ink leading-none">Vigilancia & Archivo</h2>
+              </div>
               <button
-                onClick={() => onQuickToggleScene('sc-1')}
-                className="p-3.5 rounded-2xl bg-white/[0.05] hover:bg-cyan-500/15 border border-white/10 hover:border-cyan-400/30 text-left text-xs font-semibold text-slate-200 flex items-center gap-2.5 transition-all touch-press shadow-inner-light"
+                type="button"
+                onClick={() => onNavigate('documents')}
+                className="min-h-[40px] px-3 rounded-xl bg-recessed hover:bg-elevated border border-line text-xs font-semibold text-ink-secondary hover:text-ink flex items-center gap-1.5 touch-press"
               >
-                <span className="text-base">🎬</span>
-                <span className="truncate">Modo Cine</span>
-              </button>
-
-              <button
-                onClick={() => onQuickToggleScene('sc-2')}
-                className="p-3.5 rounded-2xl bg-white/[0.05] hover:bg-cyan-500/15 border border-white/10 hover:border-cyan-400/30 text-left text-xs font-semibold text-slate-200 flex items-center gap-2.5 transition-all touch-press shadow-inner-light"
-              >
-                <span className="text-base">🌅</span>
-                <span className="truncate">Buenos Días</span>
+                <span>Archivo</span>
+                <ArrowUpRight className="w-3.5 h-3.5" />
               </button>
             </div>
-          </div>
 
-          <div className="mt-6 pt-2">
-            <button
-              onClick={() => onNavigate('domotics')}
-              className="w-full min-h-touch px-5 py-3.5 rounded-2xl sm:rounded-[22px] bg-white/[0.10] hover:bg-white/[0.18] text-white font-bold text-sm sm:text-base flex items-center justify-center gap-2 transition-all touch-press border border-white/15 shadow-inner-light"
-            >
-              <span>Controlar Estancias</span>
-              <ArrowRight className="w-4 h-4 sm:w-5 sm:h-5 text-cyan-400" />
-            </button>
-          </div>
-        </motion.div>
-
-        {/* TARJETA 4: DOCUMENTACIÓN DEL HOGAR */}
-        <motion.div
-          variants={itemVariants}
-          whileHover={{ y: -3 }}
-          className="relative overflow-hidden glass-ios p-6 sm:p-8 rounded-[32px] sm:rounded-[36px] border border-white/12 shadow-ambient group flex flex-col justify-between bg-[radial-gradient(ellipse_at_top_right,rgba(168,85,247,0.12),transparent_65%)]"
-        >
-          <div>
-            <div className="flex items-center justify-between gap-3">
-              <div className="flex items-center gap-3.5">
-                <div className="w-13 h-13 sm:w-14 sm:h-14 rounded-2xl sm:rounded-[22px] bg-purple-500/15 text-purple-300 flex items-center justify-center border border-purple-400/25 shadow-inner-light flex-shrink-0">
-                  <FolderCheck className="w-6 h-6 sm:w-7 sm:h-7" />
-                </div>
-                <div>
-                  <span className="text-[11px] font-bold uppercase tracking-wider text-purple-400 font-display block">
-                    Pólizas & Garantías
-                  </span>
-                  <h2 className="text-xl sm:text-2xl font-bold text-white font-display tracking-tight mt-0.5">
-                    Documentación Hogar
-                  </h2>
+            {totalAlerts === 0 ? (
+              <div className="p-4 rounded-2xl bg-moss-soft border border-moss/30 flex items-center gap-3">
+                <CheckCircle2 className="w-5 h-5 text-moss flex-shrink-0" />
+                <div className="text-xs sm:text-sm text-ink">
+                  <p className="font-semibold">Todas las garantías y despensa al día</p>
+                  <p className="text-ink-muted text-xs">Sin avisos pendientes en el hogar.</p>
                 </div>
               </div>
+            ) : (
+              <div className="space-y-2">
+                {alerts.criticalItems?.slice(0, 2).map((doc) => (
+                  <button
+                    key={doc.id}
+                    type="button"
+                    onClick={() => onNavigate('documents')}
+                    className="w-full min-h-[48px] p-3 rounded-xl bg-signal-soft border border-signal/30 flex items-center justify-between gap-3 text-left touch-press"
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <AlertCircle className="w-4 h-4 text-signal flex-shrink-0" />
+                      <span className="text-xs sm:text-sm font-semibold text-ink truncate">{doc.title}</span>
+                    </div>
+                    <span className="font-mono text-[11px] font-bold text-signal flex-shrink-0">
+                      {doc.daysLeft <= 0 ? 'Vencido' : `${doc.daysLeft}d`}
+                    </span>
+                  </button>
+                ))}
 
-              <span className="text-2xl sm:text-3xl p-2 rounded-2xl bg-white/[0.05] border border-white/10">📁</span>
-            </div>
+                {alerts.warningItems?.slice(0, 2).map((doc) => (
+                  <button
+                    key={doc.id}
+                    type="button"
+                    onClick={() => onNavigate('documents')}
+                    className="w-full min-h-[48px] p-3 rounded-xl bg-ochre-soft border border-ochre/30 flex items-center justify-between gap-3 text-left touch-press"
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <AlertTriangle className="w-4 h-4 text-ochre flex-shrink-0" />
+                      <span className="text-xs sm:text-sm font-semibold text-ink truncate">{doc.title}</span>
+                    </div>
+                    <span className="font-mono text-[11px] font-bold text-ochre flex-shrink-0">
+                      {doc.daysLeft}d
+                    </span>
+                  </button>
+                ))}
 
-            <p className="text-slate-300 text-sm mt-4 leading-relaxed font-normal">
-              Digitalización con cámara y PDF de facturas, electrodomésticos, seguros y contratos con semáforo inteligente de caducidad.
-            </p>
-
-            {/* Warranty Alert Capsule */}
-            <div className="mt-4 p-4 rounded-2xl sm:rounded-3xl bg-white/[0.04] border border-white/10 flex items-center justify-between shadow-inner-light">
-              <div className="flex items-center gap-2.5 text-xs">
-                <span className={`w-2.5 h-2.5 rounded-full ${alerts.criticalCount > 0 ? 'bg-rose-500 animate-ping' : 'bg-emerald-400'}`} />
-                <span className="text-slate-300">
-                  {alerts.criticalCount > 0 ? `${alerts.criticalCount} documento próximo a expirar` : 'Todas las garantías al día'}
-                </span>
+                {alerts.lowStockItems?.slice(0, 2).map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => onNavigate('meals')}
+                    className="w-full min-h-[48px] p-3 rounded-xl bg-cobalt-soft border border-cobalt/30 flex items-center justify-between gap-3 text-left touch-press"
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <Package className="w-4 h-4 text-cobalt flex-shrink-0" />
+                      <span className="text-xs sm:text-sm font-semibold text-ink truncate">{item.name}</span>
+                    </div>
+                    <span className="font-mono text-[11px] font-bold text-cobalt flex-shrink-0">
+                      {item.quantity} {item.unit}
+                    </span>
+                  </button>
+                ))}
               </div>
-              <span className="text-xs font-bold text-purple-300 font-display">Ver Pólizas</span>
-            </div>
-          </div>
-
-          <div className="mt-6 pt-2">
-            <button
-              onClick={() => onNavigate('documents')}
-              className="w-full min-h-touch px-5 py-3.5 rounded-2xl sm:rounded-[22px] bg-white/[0.10] hover:bg-white/[0.18] text-white font-bold text-sm sm:text-base flex items-center justify-center gap-2 transition-all touch-press border border-white/15 shadow-inner-light"
-            >
-              <span>Ver Archivos y Garantías</span>
-              <ArrowRight className="w-4 h-4 sm:w-5 sm:h-5 text-purple-400" />
-            </button>
-          </div>
-        </motion.div>
-
+            )}
+          </section>
+        </div>
       </div>
     </motion.div>
   );

@@ -142,7 +142,11 @@ router.post('/transactions', (req, res) => {
       isIndefinite,
       activeMonths,
       rateSteps,
-      loanId
+      extraPays,
+      loanId,
+      accountId,
+      bank,
+      paymentMethod
     } = req.body;
     if (!title || amount === undefined) {
       return res.status(400).json({ success: false, error: 'Título y monto son requeridos' });
@@ -164,7 +168,11 @@ router.post('/transactions', (req, res) => {
       isIndefinite,
       activeMonths,
       rateSteps,
-      loanId
+      extraPays,
+      loanId,
+      accountId,
+      bank,
+      paymentMethod
     });
     res.status(201).json({ success: true, data: newTx });
   } catch (error) {

@@ -1,61 +1,207 @@
-import React, { useState, useEffect } from 'react';
-import { 
-  Lightbulb, 
-  Power, 
-  Settings, 
-  RefreshCw, 
-  Film, 
-  Sunrise, 
-  Shield, 
-  Moon, 
-  Zap, 
-  Sparkles, 
-  Layers, 
-  Sun, 
-  ArrowUp, 
-  ArrowDown, 
+import React, { useState, useEffect, useCallback, useRef } from 'react';
+import {
+  Power,
+  Settings,
+  RefreshCw,
+  Film,
+  Sunrise,
+  Shield,
+  Moon,
+  Zap,
+  Sparkles,
+  Sun,
+  ArrowUp,
+  ArrowDown,
   Square,
   Wifi,
   Plus,
-  Minus
+  Minus,
+  Thermometer,
+  Blinds,
+  Plug
 } from 'lucide-react';
-import { motion, AnimatePresence } from 'framer-motion';
-import confetti from 'canvas-confetti';
+import { motion } from 'framer-motion';
 import Modal from '../components/Modal';
 import { notify } from '../components/feedback/feedback';
 
-function DomoticsView({ api, onRefreshDashboard }) {
-  const [domoticsData, setDomoticsData] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [activeRoomId, setActiveRoomId] = useState('all'); // 'all' | 'salon' | 'cocina' ...
+function getSceneIcon(iconName) {
+  switch (iconName) {
+    case 'Film': return Film;
+    case 'Sunrise': return Sunrise;
+    case 'Shield': return Shield;
+    case 'Moon': return Moon;
+    default: return Sparkles;
+  }
+}
 
-  // Modals
-  const [configModal, setConfigModal] = useState(false);
-  const [syncToast, setSyncToast] = useState(null);
-  const [isSyncing, setIsSyncing] = useState(false);
-
-  // Connector config forms
-  const [connectorForm, setConnectorForm] = useState({
-    ewelink: {
-      appId: '',
-      appSecret: '',
-      region: 'eu',
-      email: '',
-      mode: 'simulated'
-    },
-    homeAssistant: {
-      baseUrl: '',
-      token: '',
-      webhookUrl: '',
-      mode: 'simulated'
-    }
-  });
+/**
+ * Fader táctil de precisión mecanizado (inspirado en hardware Braun / Teenage Engineering).
+ * Actualiza el estado local en 60fps mientras el dedo arrastra y solo envía la petición HTTP
+ * al soltar o tras el debounce — eliminando por completo la tormenta de escrituras en disco/Neon.
+ */
+function TactileFader({
+  value = 0,
+  min = 0,
+  max = 100,
+  disabled = false,
+  accent = 'ochre',
+  label,
+  onCommit
+}) {
+  const [localVal, setLocalVal] = useState(value);
+  const trackRef = useRef(null);
+  const draggingRef = useRef(false);
+  const latestValRef = useRef(value);
 
   useEffect(() => {
-    loadDomotics();
-  }, []);
+    if (!draggingRef.current) {
+      setLocalVal(value);
+      latestValRef.current = value;
+    }
+  }, [value]);
 
-  const loadDomotics = async () => {
+  const computeFromClientX = (clientX) => {
+    const rect = trackRef.current?.getBoundingClientRect();
+    if (!rect || rect.width <= 0) return latestValRef.current;
+    const ratio = Math.min(1, Math.max(0, (clientX - rect.left) / rect.width));
+    return Math.round(min + ratio * (max - min));
+  };
+
+  const handlePointerDown = (e) => {
+    if (disabled) return;
+    e.currentTarget.setPointerCapture?.(e.pointerId);
+    draggingRef.current = true;
+    const next = computeFromClientX(e.clientX);
+    latestValRef.current = next;
+    setLocalVal(next);
+  };
+
+  const handlePointerMove = (e) => {
+    if (!draggingRef.current || disabled) return;
+    const next = computeFromClientX(e.clientX);
+    latestValRef.current = next;
+    setLocalVal(next);
+  };
+
+  const handlePointerUp = () => {
+    if (!draggingRef.current) return;
+    draggingRef.current = false;
+    onCommit(latestValRef.current);
+  };
+
+  const stepBy = (delta) => {
+    if (disabled) return;
+    const next = Math.min(max, Math.max(min, localVal + delta));
+    latestValRef.current = next;
+    setLocalVal(next);
+    onCommit(next);
+  };
+
+  const pct = Math.min(100, Math.max(0, ((localVal - min) / (max - min)) * 100));
+  const fillClass = accent === 'cobalt' ? 'bg-cobalt' : 'bg-ochre';
+
+  return (
+    <div className="space-y-2.5">
+      <div className="flex items-center justify-between text-xs">
+        <span className="font-mono text-[10.5px] uppercase tracking-[0.12em] text-ink-muted">{label}</span>
+        <span className="font-mono text-sm font-bold text-ink tabular">{localVal}%</span>
+      </div>
+
+      <div className="flex items-center gap-2">
+        <button
+          type="button"
+          onClick={() => stepBy(-10)}
+          disabled={disabled}
+          className="min-w-[44px] min-h-[44px] rounded-xl bg-recessed hover:bg-elevated border border-line text-ink flex items-center justify-center touch-press disabled:opacity-35 flex-shrink-0"
+          aria-label={`Reducir ${label} 10%`}
+        >
+          <Minus className="w-4 h-4" />
+        </button>
+
+        {/* Pista táctil de arrastre directo (44px alto) */}
+        <div
+          ref={trackRef}
+          role="slider"
+          tabIndex={disabled ? -1 : 0}
+          aria-label={label}
+          aria-valuemin={min}
+          aria-valuemax={max}
+          aria-valuenow={localVal}
+          onPointerDown={handlePointerDown}
+          onPointerMove={handlePointerMove}
+          onPointerUp={handlePointerUp}
+          onPointerCancel={handlePointerUp}
+          onKeyDown={(e) => {
+            if (e.key === 'ArrowRight' || e.key === 'ArrowUp') { e.preventDefault(); stepBy(5); }
+            if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') { e.preventDefault(); stepBy(-5); }
+          }}
+          style={{ touchAction: 'none' }}
+          className={`relative flex-1 h-[44px] rounded-xl bg-recessed border border-line-strong overflow-hidden select-none ${
+            disabled ? 'opacity-35 pointer-events-none' : 'cursor-ew-resize'
+          }`}
+        >
+          {/* Barra de relleno proporcional */}
+          <div
+            className={`absolute inset-y-0 left-0 ${fillClass} opacity-25 transition-[width] duration-75`}
+            style={{ width: `${pct}%` }}
+          />
+          {/* Marcas de graduación tipo instrumento */}
+          <div className="absolute inset-0 flex items-center justify-between px-3 pointer-events-none">
+            {[20, 40, 60, 80].map((tick) => (
+              <span key={tick} className="w-[1px] h-2.5 bg-line-strong opacity-60" />
+            ))}
+          </div>
+          {/* Cursor deslizante físico */}
+          <div
+            className="absolute top-1 bottom-1 w-3 rounded-md bg-ink shadow-plate transition-[left] duration-75 pointer-events-none"
+            style={{ left: `calc(${pct}% - ${pct > 90 ? 14 : pct < 10 ? 2 : 6}px)` }}
+          />
+        </div>
+
+        <button
+          type="button"
+          onClick={() => stepBy(10)}
+          disabled={disabled}
+          className="min-w-[44px] min-h-[44px] rounded-xl bg-recessed hover:bg-elevated border border-line text-ink flex items-center justify-center touch-press disabled:opacity-35 flex-shrink-0"
+          aria-label={`Aumentar ${label} 10%`}
+        >
+          <Plus className="w-4 h-4" />
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/** Indicador arquitectónico de lamas de persiana */
+function BlindVisual({ position = 0 }) {
+  const closedRatio = Math.max(0, Math.min(100, 100 - position));
+  return (
+    <div className="w-10 h-10 rounded-xl bg-recessed border border-line overflow-hidden relative flex-shrink-0" aria-hidden="true">
+      <div
+        className="absolute inset-x-0 top-0 bg-ink/80 transition-all duration-300 flex flex-col justify-evenly px-1"
+        style={{ height: `${closedRatio}%` }}
+      >
+        <span className="block h-[1px] bg-plate/35" />
+        <span className="block h-[1px] bg-plate/35" />
+        <span className="block h-[1px] bg-plate/35" />
+      </div>
+    </div>
+  );
+}
+
+function DomoticsView({ api, onRefreshDashboard, refreshKey }) {
+  const [domoticsData, setDomoticsData] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [activeRoomId, setActiveRoomId] = useState('all');
+  const [configModal, setConfigModal] = useState(false);
+  const [isSyncing, setIsSyncing] = useState(false);
+
+  const [connectorForm, setConnectorForm] = useState({
+    ewelink: { appId: '', appSecret: '', region: 'eu', email: '', mode: 'simulated' },
+    homeAssistant: { baseUrl: '', token: '', webhookUrl: '', mode: 'simulated' }
+  });
+
+  const loadDomotics = useCallback(async () => {
     try {
       setLoading(true);
       const data = await api.getDomotics();
@@ -78,90 +224,95 @@ function DomoticsView({ api, onRefreshDashboard }) {
         });
       }
     } catch (err) {
-      console.error('Error cargando domótica:', err);
+      notify.error(err.message || 'Error cargando domótica');
     } finally {
       setLoading(false);
     }
-  };
+  }, [api]);
 
-  // Toggle device state (On/Off)
+  useEffect(() => {
+    loadDomotics();
+  }, [loadDomotics, refreshKey]);
+
   const handleToggleDevice = async (id) => {
+    // Actualización optimista inmediata para sensación táctil instantánea
+    setDomoticsData((prev) => ({
+      ...prev,
+      devices: (prev?.devices || []).map((d) => (d.id === id ? { ...d, state: !d.state } : d))
+    }));
     try {
       const updated = await api.toggleDevice(id);
-      setDomoticsData(prev => ({
+      setDomoticsData((prev) => ({
         ...prev,
-        devices: prev.devices.map(d => d.id === id ? updated : d)
+        devices: (prev?.devices || []).map((d) => (d.id === id ? updated : d))
       }));
-      onRefreshDashboard();
+      onRefreshDashboard?.();
     } catch (err) {
-      console.error(err);
+      notify.error('No se pudo conmutar el dispositivo');
+      loadDomotics();
     }
   };
 
-  // Update Brightness / Position / Temp
   const handleUpdateDeviceProp = async (id, propName, value) => {
+    setDomoticsData((prev) => ({
+      ...prev,
+      devices: (prev?.devices || []).map((d) => (d.id === id ? { ...d, [propName]: value } : d))
+    }));
     try {
       const updated = await api.updateDevice(id, { [propName]: value });
-      setDomoticsData(prev => ({
+      setDomoticsData((prev) => ({
         ...prev,
-        devices: prev.devices.map(d => d.id === id ? updated : d)
+        devices: (prev?.devices || []).map((d) => (d.id === id ? updated : d))
       }));
-      onRefreshDashboard();
+      onRefreshDashboard?.();
     } catch (err) {
-      console.error(err);
+      notify.error('Error actualizando dispositivo');
+      loadDomotics();
     }
   };
 
-  // Activate Scene
   const handleActivateScene = async (sceneId) => {
     try {
       const res = await api.activateScene(sceneId);
-      setDomoticsData(prev => ({
+      setDomoticsData((prev) => ({
         ...prev,
-        scenes: prev.scenes.map(s => ({ ...s, active: s.id === sceneId })),
-        devices: res.devices || prev.devices
+        scenes: (prev?.scenes || []).map((s) => ({ ...s, active: s.id === sceneId })),
+        devices: res.devices || prev?.devices || []
       }));
-      confetti({ particleCount: 50, spread: 60, origin: { y: 0.6 } });
-      setSyncToast(res.message);
-      setTimeout(() => setSyncToast(null), 3500);
-      onRefreshDashboard();
+      notify.success(res?.scene?.name ? `Escena «${res.scene.name}» activada` : 'Escena activada');
+      onRefreshDashboard?.();
     } catch (err) {
-      notify.error('Error activando escena');
+      notify.error(err.message || 'Error activando escena');
     }
   };
 
-  // Sync devices with eWeLink / Home Assistant
   const handleSyncDevices = async (type = 'ewelink') => {
     try {
       setIsSyncing(true);
       const res = await api.syncDevices(type);
-      setDomoticsData(prev => ({
+      setDomoticsData((prev) => ({
         ...prev,
-        devices: res.data.devices || prev.devices
+        devices: res.data?.devices || prev?.devices || []
       }));
-      confetti({ particleCount: 70, spread: 65, origin: { y: 0.5 } });
-      setSyncToast(`✨ ${res.message}`);
-      setTimeout(() => setSyncToast(null), 4000);
-      onRefreshDashboard();
+      notify.success(res.message || 'Dispositivos sincronizados');
+      onRefreshDashboard?.();
     } catch (err) {
-      notify.error('Error sincronizando dispositivos');
+      notify.error(err.message || 'Error sincronizando dispositivos');
     } finally {
       setIsSyncing(false);
     }
   };
 
-  // Save connector settings
   const handleSaveConnectors = async (e) => {
     e.preventDefault();
     try {
       await api.updateConnector('ewelink', connectorForm.ewelink);
       await api.updateConnector('homeAssistant', connectorForm.homeAssistant);
       setConfigModal(false);
-      setSyncToast('Credenciales domóticas guardadas con éxito');
-      setTimeout(() => setSyncToast(null), 3000);
+      notify.success('Credenciales domóticas guardadas');
       loadDomotics();
     } catch (err) {
-      notify.error('Error guardando configuración');
+      notify.error(err.message || 'Error guardando configuración');
     }
   };
 
@@ -170,418 +321,379 @@ function DomoticsView({ api, onRefreshDashboard }) {
   const scenes = domoticsData?.scenes || [];
   const connectors = domoticsData?.connectors || {};
 
-  const filteredDevices = devices.filter(d => activeRoomId === 'all' || d.roomId === activeRoomId);
-
-  const getSceneIcon = (iconName) => {
-    switch (iconName) {
-      case 'Film': return <Film className="w-5 h-5 text-purple-300" />;
-      case 'Sunrise': return <Sunrise className="w-5 h-5 text-amber-300" />;
-      case 'Shield': return <Shield className="w-5 h-5 text-rose-300" />;
-      case 'Moon': return <Moon className="w-5 h-5 text-indigo-300" />;
-      default: return <Sparkles className="w-5 h-5 text-cyan-300" />;
-    }
-  };
+  const filteredDevices = devices.filter((d) => activeRoomId === 'all' || d.roomId === activeRoomId);
+  const activeCount = devices.filter((d) => d.state).length;
+  const totalWatts = devices.reduce((sum, d) => sum + (d.state ? (d.powerWatts || 0) : 0), 0);
 
   return (
-    <div className="space-y-6 pb-24">
-      
-      {/* Toast Notificación Dinámica iOS */}
-      <AnimatePresence>
-        {syncToast && (
-          <motion.div
-            initial={{ opacity: 0, y: -20, scale: 0.95 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: -20, scale: 0.95 }}
-            className="fixed top-20 left-1/2 -translate-x-1/2 z-50 px-5 py-3.5 rounded-full glass-ios-elevated text-white font-semibold text-xs sm:text-sm shadow-ambient border border-cyan-400/30 flex items-center gap-2.5 max-w-md"
-          >
-            <Wifi className="w-4 h-4 text-cyan-300 flex-shrink-0 animate-pulse" />
-            <span>{syncToast}</span>
-          </motion.div>
-        )}
-      </AnimatePresence>
-
-      {/* Header & Connectors Action */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+    <div className="space-y-5">
+      {/* Cabecera de consola domótica */}
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
-          <h2 className="text-2xl sm:text-3xl font-extrabold text-white font-display tracking-tight flex items-center gap-2.5">
-            <span className="w-11 h-11 rounded-2xl bg-cyan-500/15 text-cyan-300 flex items-center justify-center border border-cyan-400/25 shadow-inner-light">
-              <Lightbulb className="w-6 h-6" />
-            </span>
-            Domótica & Hogar Inteligente
+          <span className="font-mono text-[10.5px] uppercase tracking-[0.16em] text-ink-muted">
+            Módulo 04 · Control de Estancias
+          </span>
+          <h2 className="font-editorial text-3xl sm:text-4xl text-ink leading-tight mt-0.5">
+            Domótica y Clima
           </h2>
-          <p className="text-xs sm:text-sm text-slate-400 mt-1">
-            Control de estancias, iluminación, persianas y puente eWeLink (Sonoff) / Home Assistant.
-          </p>
         </div>
 
-        <div className="flex items-center gap-2 sm:gap-3">
-          {/* Botón Sincronizar */}
+        <div className="flex items-center gap-2 flex-wrap">
+          <div className="min-h-[44px] px-3.5 rounded-xl bg-plate border border-line flex items-center gap-2 text-xs">
+            <Zap className="w-3.5 h-3.5 text-ochre" />
+            <span className="font-mono font-bold text-ink tabular">{totalWatts} W</span>
+            <span className="text-ink-muted">·</span>
+            <span className="font-mono text-ink-secondary tabular">{activeCount}/{devices.length} ON</span>
+          </div>
+
           <button
+            type="button"
             onClick={() => handleSyncDevices('ewelink')}
             disabled={isSyncing}
-            className="min-h-touch px-4 sm:px-5 py-2.5 rounded-2xl bg-white/[0.12] hover:bg-white/[0.18] disabled:opacity-50 text-white font-bold text-xs sm:text-sm flex items-center justify-center gap-2 border border-white/15 shadow-inner-light transition-all touch-press"
+            className="min-h-[44px] px-4 rounded-xl bg-plate hover:bg-elevated border border-line hover:border-line-strong text-ink font-semibold text-xs flex items-center gap-2 touch-press disabled:opacity-50"
           >
-            <RefreshCw className={`w-4 h-4 text-cyan-300 ${isSyncing ? 'animate-spin' : ''}`} />
-            <span>{isSyncing ? 'Sincronizando...' : 'Sincronizar'}</span>
+            <RefreshCw className={`w-4 h-4 text-cobalt ${isSyncing ? 'animate-spin' : ''}`} />
+            <span>{isSyncing ? 'Sincronizando' : 'Sincronizar'}</span>
           </button>
 
-          {/* Botón Configurar */}
           <button
+            type="button"
             onClick={() => setConfigModal(true)}
-            className="min-h-touch min-w-touch p-3 rounded-2xl bg-white/[0.08] border border-white/12 hover:bg-white/[0.14] text-slate-300 hover:text-white flex items-center justify-center transition-all touch-press shadow-inner-light"
-            title="Configuración de conectores eWeLink y Home Assistant"
+            className="min-h-[44px] min-w-[44px] rounded-xl bg-plate hover:bg-elevated border border-line hover:border-line-strong text-ink-secondary hover:text-ink flex items-center justify-center touch-press"
             aria-label="Configurar conectores"
+            title="Conectores eWeLink y Home Assistant"
           >
-            <Settings className="w-5 h-5" />
+            <Settings className="w-4 h-4" />
           </button>
         </div>
       </div>
 
-      {/* 1. SCENES QUICK LAUNCH (Estilo Accesos Rápidos iOS 27) */}
-      <div className="glass-ios p-4 sm:p-5 rounded-[28px] sm:rounded-[32px] border border-white/12 space-y-3.5 shadow-ambient-sm">
+      {/* 1. CONSOLA DE ESCENAS (Teclas físicas) */}
+      <section className="atelier-plate rounded-[24px] p-4 sm:p-5 space-y-3">
         <div className="flex items-center justify-between">
-          <span className="text-xs font-bold uppercase tracking-wider text-cyan-400 font-display flex items-center gap-2">
-            <Sparkles className="w-4 h-4" />
-            Escenas & Automatizaciones
+          <span className="font-mono text-[10.5px] uppercase tracking-[0.14em] text-ink-muted">
+            Escenas Rápidas
           </span>
-          <span className="text-[11px] text-slate-400">1-Toque para ejecutar</span>
+          <span className="font-mono text-[11px] text-ink-muted">1 toque</span>
         </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-3">
-          {scenes.map((scene) => (
-            <motion.button
-              key={scene.id}
-              whileTap={{ scale: 0.95 }}
-              onClick={() => handleActivateScene(scene.id)}
-              className={`p-3.5 sm:p-4 rounded-2xl sm:rounded-[22px] border text-left transition-all flex items-center gap-3 touch-press ${
-                scene.active
-                  ? 'bg-cyan-500/20 border-cyan-400/40 text-white shadow-glow-cyan'
-                  : 'bg-white/[0.04] border-white/10 hover:border-white/20 text-slate-200'
-              }`}
-            >
-              <div className="w-10 h-10 rounded-2xl bg-white/[0.08] border border-white/10 flex items-center justify-center flex-shrink-0 shadow-inner-light">
-                {getSceneIcon(scene.icon)}
-              </div>
-              <div className="min-w-0">
-                <p className="text-sm font-bold truncate font-display tracking-tight">{scene.name}</p>
-                <p className="text-[11px] text-slate-400 truncate">{scene.description}</p>
-              </div>
-            </motion.button>
-          ))}
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+          {scenes.map((scene) => {
+            const Icon = getSceneIcon(scene.icon);
+            return (
+              <button
+                key={scene.id}
+                type="button"
+                onClick={() => handleActivateScene(scene.id)}
+                className={`min-h-[76px] p-3.5 rounded-2xl border text-left flex items-center gap-3 transition-all touch-press hardware-key ${
+                  scene.active
+                    ? 'bg-ink text-plate border-ink'
+                    : 'bg-recessed/65 hover:bg-elevated text-ink border-line hover:border-line-strong'
+                }`}
+              >
+                <div
+                  className={`w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0 border ${
+                    scene.active
+                      ? 'bg-plate/15 border-plate/20 text-signal'
+                      : 'bg-plate border-line text-ink-secondary'
+                  }`}
+                >
+                  <Icon className="w-5 h-5" />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-sm font-bold truncate">{scene.name}</p>
+                  <p className={`text-[11px] truncate ${scene.active ? 'opacity-75' : 'text-ink-muted'}`}>
+                    {scene.description}
+                  </p>
+                </div>
+              </button>
+            );
+          })}
         </div>
-      </div>
+      </section>
 
-      {/* 2. ROOMS FILTER (Segment Controller Integrado) */}
-      <div className="p-1.5 rounded-full bg-white/[0.05] border border-white/10 flex items-center gap-1.5 overflow-x-auto no-scrollbar shadow-inner-light">
+      {/* 2. SELECTOR DE ESTANCIAS */}
+      <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
         <button
+          type="button"
           onClick={() => setActiveRoomId('all')}
-          className={`min-h-[42px] px-4 sm:px-5 py-1.5 rounded-full text-xs sm:text-sm font-bold flex items-center gap-2 transition-all flex-shrink-0 touch-press ${
+          className={`min-h-[46px] px-4 rounded-xl text-xs sm:text-sm font-semibold flex items-center gap-2 flex-shrink-0 border transition-all touch-press ${
             activeRoomId === 'all'
-              ? 'bg-white/15 text-white border border-white/20 shadow-inner-light'
-              : 'text-slate-400 hover:text-white'
+              ? 'bg-ink text-plate border-ink'
+              : 'bg-plate text-ink-secondary border-line hover:border-line-strong hover:text-ink'
           }`}
         >
-          <Layers className="w-3.5 h-3.5" />
-          <span>Todas ({devices.length})</span>
+          <span>Todas</span>
+          <span className={`font-mono text-[11px] tabular ${activeRoomId === 'all' ? 'opacity-80' : 'text-ink-muted'}`}>
+            {devices.length}
+          </span>
         </button>
 
         {rooms.map((room) => {
-          const roomDevices = devices.filter(d => d.roomId === room.id);
-          const roomOnCount = roomDevices.filter(d => d.state).length;
+          const roomDevices = devices.filter((d) => d.roomId === room.id);
+          const roomOn = roomDevices.filter((d) => d.state).length;
           const isActive = activeRoomId === room.id;
 
           return (
             <button
               key={room.id}
+              type="button"
               onClick={() => setActiveRoomId(room.id)}
-              className={`min-h-[42px] px-4 py-1.5 rounded-full text-xs sm:text-sm font-bold flex items-center gap-2 transition-all flex-shrink-0 touch-press ${
+              className={`min-h-[46px] px-4 rounded-xl text-xs sm:text-sm font-semibold flex items-center gap-2 flex-shrink-0 border transition-all touch-press ${
                 isActive
-                  ? 'bg-white/15 text-white border border-white/20 shadow-inner-light'
-                  : 'text-slate-400 hover:text-white'
+                  ? 'bg-ink text-plate border-ink'
+                  : 'bg-plate text-ink-secondary border-line hover:border-line-strong hover:text-ink'
               }`}
             >
               <span>{room.name}</span>
-              <span className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
-                roomOnCount > 0 ? 'bg-cyan-400/20 text-cyan-300 border border-cyan-400/30' : 'bg-white/10 text-slate-400'
-              }`}>
-                {roomOnCount}/{roomDevices.length}
+              <span
+                className={`font-mono text-[11px] px-1.5 py-0.5 rounded-md tabular ${
+                  isActive
+                    ? 'bg-plate/15 text-plate'
+                    : roomOn > 0
+                    ? 'bg-moss-soft text-moss font-bold'
+                    : 'bg-recessed text-ink-muted'
+                }`}
+              >
+                {roomOn}/{roomDevices.length}
               </span>
             </button>
           );
         })}
       </div>
 
-      {/* 3. GRID DE DISPOSITIVOS CON TOGGLE SWITCH NATIVO DE APPLE */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-5">
-        {filteredDevices.map((device) => {
-          const isOn = device.state === true;
+      {/* 3. MATRIZ DE DISPOSITIVOS TÁCTILES */}
+      {loading && devices.length === 0 ? (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 animate-pulse">
+          {[1, 2, 3].map((n) => (
+            <div key={n} className="h-44 rounded-3xl bg-plate border border-line" />
+          ))}
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+          {filteredDevices.map((device) => {
+            const isOn = device.state === true;
 
-          return (
-            <motion.div
-              key={device.id}
-              layout
-              className={`glass-ios p-5 sm:p-6 rounded-[28px] sm:rounded-[32px] border transition-all flex flex-col justify-between space-y-4 shadow-ambient-sm relative overflow-hidden ${
-                isOn
-                  ? 'border-cyan-400/35 bg-gradient-to-br from-cyan-500/[0.08] to-transparent'
-                  : 'border-white/10 bg-white/[0.03]'
-              }`}
-            >
-              {/* Glow sutil en esquina cuando el dispositivo está encendido */}
-              {isOn && (
-                <div className="absolute top-0 right-0 w-32 h-32 bg-cyan-500/10 rounded-full blur-2xl pointer-events-none" />
-              )}
+            return (
+              <motion.div
+                key={device.id}
+                layout
+                className={`atelier-plate p-5 rounded-[24px] flex flex-col justify-between gap-4 transition-colors ${
+                  isOn ? 'border-line-strong' : 'opacity-90'
+                }`}
+              >
+                {/* Cabecera del módulo + Interruptor mecánico */}
+                <div className="flex items-start justify-between gap-3">
+                  <div className="flex items-start gap-3 min-w-0">
+                    {device.type === 'blind' ? (
+                      <BlindVisual position={device.position || 0} />
+                    ) : (
+                      <div
+                        className={`w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0 border transition-colors ${
+                          isOn
+                            ? device.type === 'light'
+                              ? 'bg-ochre-soft border-ochre/40 text-ochre'
+                              : device.type === 'climate'
+                              ? 'bg-cobalt-soft border-cobalt/40 text-cobalt'
+                              : 'bg-moss-soft border-moss/40 text-moss'
+                            : 'bg-recessed border-line text-ink-muted'
+                        }`}
+                      >
+                        {device.type === 'light' ? (
+                          <Sun className="w-5 h-5" />
+                        ) : device.type === 'climate' ? (
+                          <Thermometer className="w-5 h-5" />
+                        ) : (
+                          <Plug className="w-5 h-5" />
+                        )}
+                      </div>
+                    )}
 
-              {/* Device Header */}
-              <div className="flex items-start justify-between gap-3 relative z-10">
-                <div className="min-w-0">
-                  <span className="text-[10.5px] font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
-                    {device.connector === 'ewelink' ? '⚡ Sonoff / eWeLink' : '🏠 Home Assistant'}
-                    {device.powerWatts > 0 && isOn && <span className="text-cyan-300">• {device.powerWatts} W</span>}
-                  </span>
-                  <h4 className="text-lg font-bold text-white truncate mt-0.5 font-display tracking-tight">
-                    {device.name}
-                  </h4>
-                  <p className="text-xs text-slate-400 truncate">{device.model || 'Dispositivo Inteligente'}</p>
-                </div>
+                    <div className="min-w-0">
+                      <span className="font-mono text-[10px] uppercase tracking-[0.12em] text-ink-muted flex items-center gap-1.5">
+                        <span>{device.connector === 'ewelink' ? 'eWeLink' : 'Home Assistant'}</span>
+                        {device.powerWatts > 0 && isOn && (
+                          <span className="text-ochre font-bold tabular">· {device.powerWatts} W</span>
+                        )}
+                      </span>
+                      <h3 className="text-base font-bold text-ink truncate mt-0.5">{device.name}</h3>
+                      <p className="text-xs text-ink-muted truncate">{device.model || 'Dispositivo'}</p>
+                    </div>
+                  </div>
 
-                {/* NATIVE iOS TOGGLE SWITCH (Interruptor de palanca nativo Apple) */}
-                <button
-                  type="button"
-                  onClick={() => handleToggleDevice(device.id)}
-                  className={`w-14 h-8 rounded-full transition-colors duration-300 p-1 flex items-center touch-press flex-shrink-0 border ${
-                    isOn
-                      ? 'bg-accent-green border-emerald-400/50 shadow-glow-green justify-end'
-                      : 'bg-white/10 border-white/15 justify-start'
-                  }`}
-                  aria-label={isOn ? 'Apagar dispositivo' : 'Encender dispositivo'}
-                >
-                  <motion.div
-                    layout
-                    transition={{ type: 'spring', stiffness: 500, damping: 32 }}
-                    className="w-6 h-6 rounded-full bg-white shadow-md flex items-center justify-center"
+                  {/* Interruptor mecánico físico (56×34px) */}
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={isOn}
+                    aria-label={isOn ? `Apagar ${device.name}` : `Encender ${device.name}`}
+                    onClick={() => handleToggleDevice(device.id)}
+                    className={`w-[58px] h-[34px] rounded-full p-1 flex items-center transition-colors flex-shrink-0 border touch-press ${
+                      isOn
+                        ? 'bg-signal border-signal justify-end'
+                        : 'bg-recessed border-line-strong justify-start'
+                    }`}
                   >
-                    <Power className={`w-3.5 h-3.5 ${isOn ? 'text-emerald-600' : 'text-slate-400'}`} />
-                  </motion.div>
-                </button>
-              </div>
-
-              {/* SPECIAL CONTROLLER: REGULADOR DE BRILLO (Control Center Slider) */}
-              {device.type === 'light' && (
-                <div className="space-y-2 pt-2.5 border-t border-white/10 relative z-10">
-                  <div className="flex justify-between items-center text-xs">
-                    <span className="text-slate-400 flex items-center gap-1.5">
-                      <Sun className="w-3.5 h-3.5 text-amber-400" />
-                      Intensidad de Brillo:
-                    </span>
-                    <span className="font-bold text-white font-mono">{device.brightness || 0}%</span>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => handleUpdateDeviceProp(device.id, 'brightness', Math.max(0, (device.brightness || 0) - 10))}
-                      disabled={!isOn}
-                      className="w-10 h-10 rounded-2xl bg-white/[0.08] hover:bg-white/[0.15] text-white font-bold flex items-center justify-center disabled:opacity-30 border border-white/10 touch-press flex-shrink-0 shadow-inner-light"
-                      title="-10% brillo"
-                      aria-label="Reducir brillo 10%"
+                    <motion.span
+                      layout
+                      transition={{ type: 'spring', stiffness: 520, damping: 32 }}
+                      className="w-6 h-6 rounded-full bg-[#FAF8F3] shadow-plate flex items-center justify-center"
                     >
-                      <Minus className="w-4 h-4" />
-                    </button>
-                    <input
-                      type="range"
-                      min="0"
-                      max="100"
+                      <Power className={`w-3.5 h-3.5 ${isOn ? 'text-signal' : 'text-[#78736A]'}`} />
+                    </motion.span>
+                  </button>
+                </div>
+
+                {/* Regulador de Luz */}
+                {device.type === 'light' && (
+                  <div className="pt-3 border-t border-line">
+                    <TactileFader
+                      label="Intensidad"
                       value={device.brightness || 0}
-                      onChange={(e) => handleUpdateDeviceProp(device.id, 'brightness', Number(e.target.value))}
                       disabled={!isOn}
-                      className={`flex-1 ${!isOn ? 'opacity-30 pointer-events-none' : ''}`}
+                      accent="ochre"
+                      onCommit={(val) => handleUpdateDeviceProp(device.id, 'brightness', val)}
                     />
-                    <button
-                      type="button"
-                      onClick={() => handleUpdateDeviceProp(device.id, 'brightness', Math.min(100, (device.brightness || 0) + 10))}
-                      disabled={!isOn}
-                      className="w-10 h-10 rounded-2xl bg-white/[0.08] hover:bg-white/[0.15] text-white font-bold flex items-center justify-center disabled:opacity-30 border border-white/10 touch-press flex-shrink-0 shadow-inner-light"
-                      title="+10% brillo"
-                      aria-label="Aumentar brillo 10%"
-                    >
-                      <Plus className="w-4 h-4" />
-                    </button>
                   </div>
-                </div>
-              )}
+                )}
 
-              {/* SPECIAL CONTROLLER: PERSIANAS / MOTORIZED BLINDS */}
-              {device.type === 'blind' && (
-                <div className="space-y-3 pt-2.5 border-t border-white/10 relative z-10">
-                  <div className="flex justify-between items-center text-xs">
-                    <span className="text-slate-400">Apertura Persiana:</span>
-                    <span className="font-bold text-white font-mono">{device.position || 0}%</span>
-                  </div>
-
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => handleUpdateDeviceProp(device.id, 'position', Math.max(0, (device.position || 0) - 10))}
-                      className="w-10 h-10 rounded-2xl bg-white/[0.08] hover:bg-white/[0.15] text-white font-bold flex items-center justify-center border border-white/10 touch-press flex-shrink-0 shadow-inner-light"
-                      title="-10% apertura"
-                      aria-label="Bajar persiana 10%"
-                    >
-                      <Minus className="w-4 h-4" />
-                    </button>
-                    <input
-                      type="range"
-                      min="0"
-                      max="100"
+                {/* Control de Persiana Motorizada */}
+                {device.type === 'blind' && (
+                  <div className="pt-3 border-t border-line space-y-3">
+                    <TactileFader
+                      label="Apertura"
                       value={device.position || 0}
-                      onChange={(e) => handleUpdateDeviceProp(device.id, 'position', Number(e.target.value))}
-                      className="flex-1"
+                      accent="cobalt"
+                      onCommit={(val) => handleUpdateDeviceProp(device.id, 'position', val)}
                     />
-                    <button
-                      type="button"
-                      onClick={() => handleUpdateDeviceProp(device.id, 'position', Math.min(100, (device.position || 0) + 10))}
-                      className="w-10 h-10 rounded-2xl bg-white/[0.08] hover:bg-white/[0.15] text-white font-bold flex items-center justify-center border border-white/10 touch-press flex-shrink-0 shadow-inner-light"
-                      title="+10% apertura"
-                      aria-label="Subir persiana 10%"
-                    >
-                      <Plus className="w-4 h-4" />
-                    </button>
+                    <div className="grid grid-cols-3 gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => handleUpdateDeviceProp(device.id, 'position', 100)}
+                        className="min-h-[44px] rounded-xl bg-recessed hover:bg-elevated border border-line text-xs font-semibold text-ink flex items-center justify-center gap-1 touch-press"
+                      >
+                        <ArrowUp className="w-3.5 h-3.5" />
+                        <span>Subir</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleUpdateDeviceProp(device.id, 'position', device.position || 0)}
+                        className="min-h-[44px] rounded-xl bg-recessed hover:bg-elevated border border-line text-xs font-semibold text-ochre flex items-center justify-center gap-1 touch-press"
+                      >
+                        <Square className="w-3 h-3" />
+                        <span>Parar</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleUpdateDeviceProp(device.id, 'position', 0)}
+                        className="min-h-[44px] rounded-xl bg-recessed hover:bg-elevated border border-line text-xs font-semibold text-ink flex items-center justify-center gap-1 touch-press"
+                      >
+                        <ArrowDown className="w-3.5 h-3.5" />
+                        <span>Bajar</span>
+                      </button>
+                    </div>
                   </div>
+                )}
 
-                  {/* Mandos Segmentados Rápidos: Subir / Parar / Bajar */}
-                  <div className="grid grid-cols-3 gap-1.5 p-1 rounded-2xl bg-white/[0.04] border border-white/10">
-                    <button
-                      onClick={() => handleUpdateDeviceProp(device.id, 'position', 100)}
-                      className="py-2 rounded-xl hover:bg-white/10 text-xs font-bold text-slate-200 flex items-center justify-center gap-1 touch-press transition-all"
-                    >
-                      <ArrowUp className="w-3.5 h-3.5" />
-                      <span>Subir</span>
-                    </button>
-                    <button
-                      onClick={() => handleUpdateDeviceProp(device.id, 'position', device.position)}
-                      className="py-2 rounded-xl hover:bg-white/10 text-xs font-bold text-amber-300 flex items-center justify-center gap-1 touch-press transition-all"
-                    >
-                      <Square className="w-3 h-3" />
-                      <span>Parar</span>
-                    </button>
-                    <button
-                      onClick={() => handleUpdateDeviceProp(device.id, 'position', 0)}
-                      className="py-2 rounded-xl hover:bg-white/10 text-xs font-bold text-slate-200 flex items-center justify-center gap-1 touch-press transition-all"
-                    >
-                      <ArrowDown className="w-3.5 h-3.5" />
-                      <span>Bajar</span>
-                    </button>
+                {/* Termostato / Climatización */}
+                {device.type === 'climate' && (
+                  <div className="pt-3 border-t border-line flex items-center justify-between gap-3">
+                    <div>
+                      <span className="font-mono text-[10px] uppercase tracking-[0.12em] text-ink-muted block">
+                        Ambiente
+                      </span>
+                      <span className="font-mono text-xl font-bold text-ink tabular">
+                        {device.currentTemp || 24}°C
+                      </span>
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={!isOn}
+                        onClick={() => handleUpdateDeviceProp(device.id, 'targetTemp', Math.max(16, (device.targetTemp || 22) - 1))}
+                        className="min-w-[48px] min-h-[48px] rounded-xl bg-recessed hover:bg-elevated border border-line text-ink flex items-center justify-center touch-press disabled:opacity-35"
+                        aria-label="Bajar temperatura"
+                      >
+                        <Minus className="w-4 h-4" />
+                      </button>
+                      <span className="font-mono text-xl font-bold text-cobalt tabular min-w-[58px] text-center">
+                        {device.targetTemp || 22}°C
+                      </span>
+                      <button
+                        type="button"
+                        disabled={!isOn}
+                        onClick={() => handleUpdateDeviceProp(device.id, 'targetTemp', Math.min(30, (device.targetTemp || 22) + 1))}
+                        className="min-w-[48px] min-h-[48px] rounded-xl bg-recessed hover:bg-elevated border border-line text-ink flex items-center justify-center touch-press disabled:opacity-35"
+                        aria-label="Subir temperatura"
+                      >
+                        <Plus className="w-4 h-4" />
+                      </button>
+                    </div>
                   </div>
-                </div>
-              )}
+                )}
+              </motion.div>
+            );
+          })}
+        </div>
+      )}
 
-              {/* SPECIAL CONTROLLER: CLIMATIZACIÓN */}
-              {device.type === 'climate' && (
-                <div className="pt-2.5 border-t border-white/10 flex items-center justify-between relative z-10">
-                  <div>
-                    <span className="text-[11px] text-slate-400 font-medium">Temp. Actual</span>
-                    <p className="text-xl font-bold text-white font-mono">{device.currentTemp || 24}°C</p>
-                  </div>
-
-                  <div className="flex items-center gap-2">
-                    <button
-                      onClick={() => handleUpdateDeviceProp(device.id, 'targetTemp', Math.max(16, (device.targetTemp || 22) - 1))}
-                      disabled={!isOn}
-                      className="w-10 h-10 rounded-2xl bg-white/[0.08] hover:bg-white/[0.15] text-white font-bold text-base disabled:opacity-30 flex items-center justify-center border border-white/10 touch-press shadow-inner-light"
-                    >
-                      <Minus className="w-4 h-4" />
-                    </button>
-                    <span className="text-lg font-black text-cyan-300 font-mono px-1 min-w-[54px] text-center">
-                      {device.targetTemp || 22}°C
-                    </span>
-                    <button
-                      onClick={() => handleUpdateDeviceProp(device.id, 'targetTemp', Math.min(30, (device.targetTemp || 22) + 1))}
-                      disabled={!isOn}
-                      className="w-10 h-10 rounded-2xl bg-white/[0.08] hover:bg-white/[0.15] text-white font-bold text-base disabled:opacity-30 flex items-center justify-center border border-white/10 touch-press shadow-inner-light"
-                    >
-                      <Plus className="w-4 h-4" />
-                    </button>
-                  </div>
-                </div>
-              )}
-            </motion.div>
-          );
-        })}
-      </div>
-
-      {/* MODAL: CONFIGURACIÓN DE CONECTORES EWELINK Y HOME ASSISTANT */}
+      {/* Modal: Configuración de conectores */}
       <Modal
         isOpen={configModal}
         onClose={() => setConfigModal(false)}
-        title="Conectores Domóticos & API Keys"
-        subtitle="Configura eWeLink (Sonoff) y puentes Home Assistant / Webhooks"
+        title="Conectores Domóticos"
+        subtitle="Credenciales API de eWeLink (Sonoff) y puente Home Assistant"
       >
-        <form onSubmit={handleSaveConnectors} className="space-y-5">
-          
-          {/* SECCIÓN EWELINK SONOFF */}
-          <div className="p-4 sm:p-5 rounded-3xl glass-subtle border border-cyan-400/25 space-y-3.5">
+        <form onSubmit={handleSaveConnectors} className="space-y-4">
+          <div className="p-4 rounded-2xl bg-recessed border border-line space-y-3">
             <div className="flex items-center justify-between">
-              <h4 className="text-sm font-bold text-cyan-300 font-display flex items-center gap-2">
-                <Wifi className="w-4 h-4" />
-                eWeLink (Sonoff Cloud API)
+              <h4 className="text-sm font-bold text-ink flex items-center gap-2">
+                <Wifi className="w-4 h-4 text-cobalt" />
+                eWeLink / Sonoff Cloud
               </h4>
-              <span className="text-[10.5px] px-2.5 py-0.5 rounded-full bg-cyan-500/15 text-cyan-300 border border-cyan-400/20 font-medium">
-                {connectors.ewelink?.mode === 'live' ? 'En Vivo' : 'Modo Simulado Activo'}
+              <span className="font-mono text-[10.5px] px-2 py-0.5 rounded-md bg-plate border border-line text-ink-secondary">
+                {connectors.ewelink?.mode === 'live' ? 'En vivo' : 'Simulado'}
               </span>
             </div>
 
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label className="block text-[11px] font-bold text-slate-300 mb-1">App ID</label>
+                <label className="block text-xs font-semibold text-ink-secondary mb-1">App ID</label>
                 <input
                   type="text"
                   value={connectorForm.ewelink.appId}
-                  onChange={(e) => setConnectorForm({
-                    ...connectorForm,
-                    ewelink: { ...connectorForm.ewelink, appId: e.target.value }
-                  })}
+                  onChange={(e) => setConnectorForm({ ...connectorForm, ewelink: { ...connectorForm.ewelink, appId: e.target.value } })}
                   placeholder="ewelink_app_id"
-                  className="w-full px-3.5 py-2.5 rounded-2xl glass-input text-white text-xs"
+                  className="w-full min-h-[44px] px-3.5 py-2 rounded-xl atelier-input text-sm"
                 />
               </div>
-
               <div>
-                <label className="block text-[11px] font-bold text-slate-300 mb-1">App Secret</label>
+                <label className="block text-xs font-semibold text-ink-secondary mb-1">App Secret</label>
                 <input
                   type="password"
                   value={connectorForm.ewelink.appSecret}
-                  onChange={(e) => setConnectorForm({
-                    ...connectorForm,
-                    ewelink: { ...connectorForm.ewelink, appSecret: e.target.value }
-                  })}
-                  placeholder="••••••••••••"
-                  className="w-full px-3.5 py-2.5 rounded-2xl glass-input text-white text-xs"
+                  onChange={(e) => setConnectorForm({ ...connectorForm, ewelink: { ...connectorForm.ewelink, appSecret: e.target.value } })}
+                  placeholder="••••••••"
+                  className="w-full min-h-[44px] px-3.5 py-2 rounded-xl atelier-input text-sm"
                 />
               </div>
-            </div>
-
-            <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="block text-[11px] font-bold text-slate-300 mb-1">Email de Cuenta</label>
+                <label className="block text-xs font-semibold text-ink-secondary mb-1">Email</label>
                 <input
                   type="email"
                   value={connectorForm.ewelink.email}
-                  onChange={(e) => setConnectorForm({
-                    ...connectorForm,
-                    ewelink: { ...connectorForm.ewelink, email: e.target.value }
-                  })}
+                  onChange={(e) => setConnectorForm({ ...connectorForm, ewelink: { ...connectorForm.ewelink, email: e.target.value } })}
                   placeholder="cuenta@ejemplo.com"
-                  className="w-full px-3.5 py-2.5 rounded-2xl glass-input text-white text-xs"
+                  className="w-full min-h-[44px] px-3.5 py-2 rounded-xl atelier-input text-sm"
                 />
               </div>
-
               <div>
-                <label className="block text-[11px] font-bold text-slate-300 mb-1">Región</label>
+                <label className="block text-xs font-semibold text-ink-secondary mb-1">Región</label>
                 <select
                   value={connectorForm.ewelink.region}
-                  onChange={(e) => setConnectorForm({
-                    ...connectorForm,
-                    ewelink: { ...connectorForm.ewelink, region: e.target.value }
-                  })}
-                  className="w-full px-3.5 py-2.5 rounded-2xl glass-input text-white text-xs"
+                  onChange={(e) => setConnectorForm({ ...connectorForm, ewelink: { ...connectorForm.ewelink, region: e.target.value } })}
+                  className="w-full min-h-[44px] px-3.5 py-2 rounded-xl atelier-input text-sm"
                 >
                   <option value="eu">Europa (EU)</option>
                   <option value="us">América (US)</option>
@@ -591,60 +703,50 @@ function DomoticsView({ api, onRefreshDashboard }) {
             </div>
           </div>
 
-          {/* SECCIÓN HOME ASSISTANT */}
-          <div className="p-4 sm:p-5 rounded-3xl glass-subtle border border-indigo-400/25 space-y-3.5">
-            <h4 className="text-sm font-bold text-indigo-300 font-display flex items-center gap-2">
-              <Layers className="w-4 h-4" />
-              Home Assistant / Webhook Puente
+          <div className="p-4 rounded-2xl bg-recessed border border-line space-y-3">
+            <h4 className="text-sm font-bold text-ink flex items-center gap-2">
+              <Blinds className="w-4 h-4 text-plum" />
+              Home Assistant / Webhook
             </h4>
-
             <div>
-              <label className="block text-[11px] font-bold text-slate-300 mb-1">URL de Instancia</label>
+              <label className="block text-xs font-semibold text-ink-secondary mb-1">URL de Instancia</label>
               <input
                 type="text"
                 value={connectorForm.homeAssistant.baseUrl}
-                onChange={(e) => setConnectorForm({
-                  ...connectorForm,
-                  homeAssistant: { ...connectorForm.homeAssistant, baseUrl: e.target.value }
-                })}
+                onChange={(e) => setConnectorForm({ ...connectorForm, homeAssistant: { ...connectorForm.homeAssistant, baseUrl: e.target.value } })}
                 placeholder="http://homeassistant.local:8123"
-                className="w-full px-3.5 py-2.5 rounded-2xl glass-input text-white text-xs"
+                className="w-full min-h-[44px] px-3.5 py-2 rounded-xl atelier-input text-sm"
               />
             </div>
-
             <div>
-              <label className="block text-[11px] font-bold text-slate-300 mb-1">URL Webhook</label>
+              <label className="block text-xs font-semibold text-ink-secondary mb-1">URL Webhook</label>
               <input
                 type="text"
                 value={connectorForm.homeAssistant.webhookUrl}
-                onChange={(e) => setConnectorForm({
-                  ...connectorForm,
-                  homeAssistant: { ...connectorForm.homeAssistant, webhookUrl: e.target.value }
-                })}
+                onChange={(e) => setConnectorForm({ ...connectorForm, homeAssistant: { ...connectorForm.homeAssistant, webhookUrl: e.target.value } })}
                 placeholder="https://hook.eu.home-assistant.io/..."
-                className="w-full px-3.5 py-2.5 rounded-2xl glass-input text-white text-xs"
+                className="w-full min-h-[44px] px-3.5 py-2 rounded-xl atelier-input text-sm"
               />
             </div>
           </div>
 
-          <div className="pt-3 flex items-center justify-end gap-3">
+          <div className="flex items-center justify-end gap-2.5 pt-2">
             <button
               type="button"
               onClick={() => setConfigModal(false)}
-              className="min-h-touch px-4 py-2.5 rounded-2xl bg-white/[0.08] text-slate-300 hover:text-white font-semibold text-xs sm:text-sm touch-press"
+              className="min-h-touch px-4 rounded-xl bg-recessed text-ink-secondary hover:text-ink font-semibold text-sm touch-press"
             >
               Cancelar
             </button>
             <button
               type="submit"
-              className="min-h-touch px-6 py-2.5 rounded-2xl bg-brand-500 hover:bg-brand-600 text-white font-bold text-xs sm:text-sm shadow-glow-brand touch-press"
+              className="min-h-touch px-6 rounded-xl bg-ink text-plate font-semibold text-sm touch-press"
             >
-              Guardar Conectores
+              Guardar
             </button>
           </div>
         </form>
       </Modal>
-
     </div>
   );
 }

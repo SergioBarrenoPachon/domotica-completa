@@ -1,6 +1,6 @@
 {
-  "short_name": "Hogar Smart",
-  "name": "Domótica & Gestión Integral del Hogar",
+  "short_name": "Hogar OS",
+  "name": "Hogar OS — Consola Táctil Doméstica",
   "icons": [
     {
       "src": "/icon-192.png",
@@ -14,8 +14,8 @@
     }
   ],
   "start_url": "/",
-  "background_color": "#0B0F17",
-  "theme_color": "#0B0F17",
+  "background_color": "#EFECE4",
+  "theme_color": "#EFECE4",
   "display": "standalone",
   "orientation": "any",
   "scope": "/"

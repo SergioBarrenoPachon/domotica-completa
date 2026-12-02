@@ -127,8 +127,24 @@ class Database {
   constructor() {
     this.data = null;
     this._pgSyncInterval = null;
+    this._pgSaveTimer = null;
+    this._pgPendingRelational = false;
+    this._pgWriteChain = Promise.resolve();
+    this._hasLocalWriteDuringBoot = false;
     this.load();
-    this.initPgAsync();
+    this._readyPromise = this.initPgAsync();
+  }
+
+  async ready(timeoutMs = 4500) {
+    if (!this._readyPromise) return;
+    await Promise.race([
+      this._readyPromise.catch(() => {}),
+      new Promise(resolve => setTimeout(resolve, timeoutMs))
+    ]);
+  }
+
+  isPostgresConnected() {
+    return Boolean(pgService.isConnected);
   }
 
   createBackup(reason = 'auto') {
@@ -325,9 +341,9 @@ class Database {
         return;
       }
 
-      // 1. Cargar estado completo desde Neon si ya existe
+      // 1. Cargar estado completo desde Neon si ya existe (sin pisar escrituras locales ocurridas durante el arranque)
       const pgState = await pgService.loadFullState();
-      if (pgState && typeof pgState === 'object') {
+      if (pgState && typeof pgState === 'object' && !this._hasLocalWriteDuringBoot) {
         console.log('[Database] Estado financiero y del hogar cargado exitosamente desde Neon PostgreSQL.');
         this.data = pgState;
 
@@ -718,24 +734,94 @@ class Database {
 
   saveLocalOnly() {
     try {
-      const tempFile = `${DB_FILE}.tmp`;
-      fs.writeFileSync(tempFile, JSON.stringify(this.data, null, 2), 'utf-8');
-      fs.renameSync(tempFile, DB_FILE);
+      const tempFile = `${DB_FILE}.${process.pid}.${Date.now()}.tmp`;
+      const serialized = JSON.stringify(this.data, null, 2);
+      fs.writeFileSync(tempFile, serialized, 'utf-8');
+      try {
+        fs.renameSync(tempFile, DB_FILE);
+      } catch (renameErr) {
+        // Fallback seguro en Windows si un proceso externo bloquea temporalmente el destino
+        fs.writeFileSync(DB_FILE, serialized, 'utf-8');
+        try { fs.unlinkSync(tempFile); } catch (_) {}
+      }
     } catch (err) {
       console.error('Error saving local database:', err);
     }
   }
 
-  save() {
+  save({ syncFinanceRelational = true } = {}) {
+    this._hasLocalWriteDuringBoot = true;
     this.saveLocalOnly();
-    if (pgService.isConnected) {
-      pgService.saveFullState(this.data).catch(err => {
-        console.error('[PostgreSQL save state error]', err.message);
-      });
-      pgService.syncRelationalData(this.data?.finance).catch(err => {
-        console.error('[PostgreSQL sync relational error]', err.message);
-      });
+    if (!pgService.isConnected) return;
+
+    if (syncFinanceRelational) {
+      this._pgPendingRelational = true;
     }
+
+    if (this._pgSaveTimer) {
+      clearTimeout(this._pgSaveTimer);
+    }
+
+    this._pgSaveTimer = setTimeout(() => {
+      this._flushPgWrite();
+    }, 350);
+  }
+
+  _flushPgWrite() {
+    if (this._pgSaveTimer) {
+      clearTimeout(this._pgSaveTimer);
+      this._pgSaveTimer = null;
+    }
+    if (!pgService.isConnected) {
+      this._pgPendingRelational = false;
+      return this._pgWriteChain;
+    }
+
+    const shouldSyncRelational = this._pgPendingRelational;
+    this._pgPendingRelational = false;
+    const snapshot = JSON.parse(JSON.stringify(this.data));
+
+    this._pgWriteChain = this._pgWriteChain.then(async () => {
+      try {
+        await pgService.saveFullState(snapshot);
+      } catch (err) {
+        console.error('[PostgreSQL save state error]', err.message);
+      }
+      if (shouldSyncRelational && snapshot?.finance) {
+        try {
+          await pgService.syncRelationalData(snapshot.finance);
+        } catch (err) {
+          console.error('[PostgreSQL sync relational error]', err.message);
+        }
+      }
+    });
+    return this._pgWriteChain;
+  }
+
+  async flushAndClose() {
+    if (this._pgSyncInterval) {
+      clearInterval(this._pgSyncInterval);
+      this._pgSyncInterval = null;
+    }
+    if (this._pgSaveTimer) {
+      await this._flushPgWrite();
+    } else {
+      await this._pgWriteChain;
+    }
+    await pgService.close();
+  }
+
+  getExportPayload() {
+    const clone = JSON.parse(JSON.stringify(this.data || {}));
+    if (clone.domotics?.connectors) {
+      if (clone.domotics.connectors.ewelink?.appSecret) {
+        clone.domotics.connectors.ewelink.appSecret = '[REDACTED]';
+      }
+      if (clone.domotics.connectors.homeAssistant?.token) {
+        clone.domotics.connectors.homeAssistant.token = '[REDACTED]';
+      }
+    }
+    return clone;
   }
 
   // --- DASHBOARD & SUMMARY ---
@@ -762,8 +848,9 @@ class Database {
     // Pantry low stock
     const lowStockPantry = (this.data.pantry || []).filter(p => p.quantity <= (p.minQuantity || 0));
 
-    // Devices on
+    // Devices on & scenes
     const devices = this.data.domotics.devices || [];
+    const scenes = this.data.domotics.scenes || [];
     const devicesOnCount = devices.filter(d => d.state === true).length;
     const totalPowerWatts = devices.reduce((sum, d) => sum + (d.state ? (d.powerWatts || 0) : 0), 0);
 
@@ -801,12 +888,17 @@ class Database {
       domotics: {
         activeDevicesCount: devicesOnCount,
         totalDevicesCount: devices.length,
-        totalPowerWatts
+        totalPowerWatts,
+        scenes: scenes.map(s => ({ id: s.id, name: s.name, description: s.description, icon: s.icon, active: Boolean(s.active) }))
       },
       finance: financeSummary,
       meals: {
         today: todayMeal,
-        shoppingPendingCount: (this.data.shoppingList || []).filter(s => !s.checked).length
+        shoppingPendingCount: (this.data.shoppingList || []).filter(s => !s.checked).length,
+        shoppingPreview: (this.data.shoppingList || []).filter(s => !s.checked).slice(0, 5)
+      },
+      database: {
+        postgresConnected: Boolean(pgService.isConnected)
       }
     };
   }
@@ -818,7 +910,7 @@ class Database {
 
   updateMealPlan(days) {
     this.data.meals.days = days;
-    this.save();
+    this.save({ syncFinanceRelational: false });
     return this.data.meals.days;
   }
 
@@ -826,7 +918,7 @@ class Database {
     const day = this.data.meals.days.find(d => d.id === dayId);
     if (day) {
       Object.assign(day, updates);
-      this.save();
+      this.save({ syncFinanceRelational: false });
     }
     return day;
   }
@@ -838,9 +930,11 @@ class Database {
         "Avena Caliente con Plátano y Crema de Cacahuete",
         "Yogur Griego con Chía, Frutos Rojos y Miel",
         "Tostada de Pan de Centeno con Tomate y AOVE",
-        "Batido Detox de Espinacas, Manzana y Jengibre",
+        "Batido Verde de Espinacas, Manzana y Jengibre",
         "Tortilla de Claras con Pavo y Queso Fresco",
-        "Pancakes Proteicos con Fresas Frescas"
+        "Pancakes de Avena con Fresas Frescas",
+        "Kéfir con Nueces, Manzana y Canela",
+        "Mollete Integral con Aceite y Jamón Ibérico"
       ],
       lunch: [
         "Salmón a la Plancha con Espárragos Trigueros",
@@ -849,7 +943,10 @@ class Database {
         "Pechuga de Pollo al Limón con Arroz Salvaje",
         "Arroz Mediterráneo con Verduras de Temporada",
         "Guiso Tradicional de Garbanzos y Espinacas",
-        "Pescado Blanco al Papillote con Verduras"
+        "Pescado Blanco al Papillote con Verduras",
+        "Albondiguillas de Pavo en Salsa de Verduras",
+        "Berenjenas Rellenas de Atún y Tomate Casero",
+        "Pollo al Curry Suave con Arroz Basmati"
       ],
       dinner: [
         "Crema de Calabacín con Semillas de Girasol",
@@ -858,19 +955,34 @@ class Database {
         "Wrap Integral de Hummus, Espinacas y Pavo",
         "Sopa Ligera de Miso y Fideos de Arroz",
         "Tartar de Salmón con Aguacate",
-        "Tortilla Francesa con Ensalada Mixta"
+        "Tortilla Francesa con Ensalada Mixta",
+        "Merluza al Horno con Limón y Brócoli",
+        "Crema de Calabaza Asada con Queso Feta"
       ]
     };
 
+    const shuffle = (arr) => {
+      const copy = [...arr];
+      for (let i = copy.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [copy[i], copy[j]] = [copy[j], copy[i]];
+      }
+      return copy;
+    };
+
+    const breakfasts = shuffle(sampleDishes.breakfast);
+    const lunches = shuffle(sampleDishes.lunch);
+    const dinners = shuffle(sampleDishes.dinner);
+
     const newDays = this.data.meals.days.map((day, idx) => ({
       ...day,
-      breakfast: sampleDishes.breakfast[idx % sampleDishes.breakfast.length],
-      lunch: sampleDishes.lunch[idx % sampleDishes.lunch.length],
-      dinner: sampleDishes.dinner[idx % sampleDishes.dinner.length]
+      breakfast: breakfasts[idx % breakfasts.length],
+      lunch: lunches[idx % lunches.length],
+      dinner: dinners[idx % dinners.length]
     }));
 
     this.data.meals.days = newDays;
-    this.save();
+    this.save({ syncFinanceRelational: false });
     return this.data.meals.days;
   }
 
@@ -892,7 +1004,7 @@ class Database {
       updatedAt: new Date().toISOString()
     };
     this.data.pantry.push(newItem);
-    this.save();
+    this.save({ syncFinanceRelational: false });
     return newItem;
   }
 
@@ -901,7 +1013,7 @@ class Database {
     if (item) {
       if (updates.quantity !== undefined) updates.quantity = Math.max(0, Number(updates.quantity));
       Object.assign(item, updates, { updatedAt: new Date().toISOString() });
-      this.save();
+      this.save({ syncFinanceRelational: false });
     }
     return item;
   }
@@ -911,14 +1023,14 @@ class Database {
     if (item) {
       item.quantity = Math.max(0, (item.quantity || 0) + delta);
       item.updatedAt = new Date().toISOString();
-      this.save();
+      this.save({ syncFinanceRelational: false });
     }
     return item;
   }
 
   deletePantryItem(id) {
     this.data.pantry = this.data.pantry.filter(p => p.id !== id);
-    this.save();
+    this.save({ syncFinanceRelational: false });
     return { success: true, id };
   }
 
@@ -938,7 +1050,7 @@ class Database {
       notes: item.notes || ''
     };
     this.data.shoppingList.push(newItem);
-    this.save();
+    this.save({ syncFinanceRelational: false });
     return newItem;
   }
 
@@ -946,20 +1058,20 @@ class Database {
     const item = this.data.shoppingList.find(s => s.id === id);
     if (item) {
       Object.assign(item, updates);
-      this.save();
+      this.save({ syncFinanceRelational: false });
     }
     return item;
   }
 
   deleteShoppingItem(id) {
     this.data.shoppingList = this.data.shoppingList.filter(s => s.id !== id);
-    this.save();
+    this.save({ syncFinanceRelational: false });
     return { success: true, id };
   }
 
   clearCheckedShoppingItems() {
     this.data.shoppingList = this.data.shoppingList.filter(s => !s.checked);
-    this.save();
+    this.save({ syncFinanceRelational: false });
     return this.data.shoppingList;
   }
 
@@ -1031,7 +1143,7 @@ class Database {
       }
     });
 
-    this.save();
+    this.save({ syncFinanceRelational: false });
     return {
       shoppingList: this.data.shoppingList,
       newlyAddedCount: addedItems.length,
@@ -1115,8 +1227,12 @@ class Database {
       isIndefinite: tx.isIndefinite !== false,
       yearlyIncreasePct: tx.yearlyIncreasePct ? Number(tx.yearlyIncreasePct) : 0,
       loanId: tx.loanId || null,
+      accountId: tx.accountId || null,
+      bank: tx.bank || null,
+      paymentMethod: tx.paymentMethod || null,
       activeMonths: Array.isArray(tx.activeMonths) ? tx.activeMonths.map(Number).filter(n => n >= 1 && n <= 12) : null,
       rateSteps: Array.isArray(tx.rateSteps) ? tx.rateSteps : [],
+      extraPays: Array.isArray(tx.extraPays) ? tx.extraPays : [],
       notes: tx.notes || '',
       createdAt: new Date().toISOString()
     };
@@ -1147,6 +1263,25 @@ class Database {
   }
 
   updateFinanceTransaction(id, updates, mode = 'future') {
+    // Soporte directo para actualizar una Paga Extra desde el calendario o modal de edición
+    const resolvedExtra = this._resolveExtraPay(id);
+    if (resolvedExtra) {
+      const { extra } = resolvedExtra;
+      if (updates.title !== undefined) extra.title = updates.title;
+      if (updates.amount !== undefined) extra.amount = parseEuroAmount(updates.amount, extra.amount);
+      if (updates.dayOfMonth !== undefined) {
+        const d = parseInt(updates.dayOfMonth, 10);
+        if (!isNaN(d)) extra.dayOfMonth = Math.min(31, Math.max(1, d));
+      }
+      if (updates.monthOfYear !== undefined && updates.monthOfYear !== null) {
+        const m = parseInt(updates.monthOfYear, 10);
+        if (!isNaN(m) && m >= 1 && m <= 12) extra.month = m;
+      }
+      if (updates.notes !== undefined) extra.notes = updates.notes;
+      this.save();
+      return { type: 'extra_pay_updated', transaction: extra };
+    }
+
     const tx = (this.data.finance.transactions || []).find(t => t.id === id);
     if (tx) {
       if (updates.amount !== undefined) {
@@ -1220,8 +1355,44 @@ class Database {
     return null;
   }
 
+  _resolveExtraPay(compositeId) {
+    if (!compositeId || typeof compositeId !== 'string' || !compositeId.includes('_extra_')) return null;
+    const [parentId, extraKey] = compositeId.split('_extra_');
+    const parentTx = (this.data.finance?.transactions || []).find((t) => t.id === parentId);
+    if (!parentTx || !Array.isArray(parentTx.extraPays)) return null;
+    const idx = parentTx.extraPays.findIndex((e, i) => String(e.id || i) === extraKey);
+    if (idx === -1) return null;
+    return { parentTx, extra: parentTx.extraPays[idx], idx };
+  }
+
+  _getEffectiveRateStep(tx, monthKey) {
+    if (!tx || !Array.isArray(tx.rateSteps) || tx.rateSteps.length === 0) return null;
+    const matches = tx.rateSteps.filter((step) => {
+      const stepStart = step.startDate ? step.startDate.slice(0, 7) : null;
+      const stepEnd = step.endDate ? step.endDate.slice(0, 7) : null;
+      if (stepStart && monthKey < stepStart) return false;
+      if (stepEnd && monthKey > stepEnd) return false;
+      return true;
+    });
+    if (matches.length === 0) return null;
+    matches.sort((a, b) => (b.startDate || '').localeCompare(a.startDate || ''));
+    return matches[0];
+  }
+
   moveTransactionDay(id, targetDay, monthKey) {
     const safeDay = Math.min(31, Math.max(1, parseInt(targetDay, 10) || 1));
+
+    // Soporte completo para mover una Paga Extra en el calendario
+    const resolvedExtra = this._resolveExtraPay(id);
+    if (resolvedExtra) {
+      resolvedExtra.extra.dayOfMonth = safeDay;
+      if (monthKey) {
+        this.createMonthOverride(id, monthKey, { dayOfMonth: safeDay });
+      }
+      this.save();
+      return { success: true, id, targetDay: safeDay };
+    }
+
     const tx = (this.data.finance.transactions || []).find(t => t.id === id);
     if (tx) {
       tx.dayOfMonth = safeDay;
@@ -1259,16 +1430,46 @@ class Database {
     const existingIndex = this.data.finance.overrides.findIndex(o => (o.transactionId === realTxId || o.id === txId) && o.month === month);
     const existingOverride = existingIndex >= 0 ? this.data.finance.overrides[existingIndex] : overrideById;
     const tx = (this.data.finance.transactions || []).find(t => t.id === realTxId);
+    const resolvedExtra = !tx ? this._resolveExtraPay(realTxId) : null;
 
-    const defaultAmt = existingOverride?.amount !== undefined ? existingOverride.amount : (tx ? tx.amount : 0);
+    let defaultAmt = 0;
+    let defaultTitle = 'Modificación Puntual';
+    let defaultDay = 1;
+    let defaultCategory = 'General';
+
+    if (existingOverride?.amount !== undefined) {
+      defaultAmt = existingOverride.amount;
+    } else if (resolvedExtra) {
+      const parentStep = this._getEffectiveRateStep(resolvedExtra.parentTx, month);
+      const baseParentAmt = parentStep?.amount !== undefined && parentStep.amount !== ''
+        ? parseEuroAmount(parentStep.amount, resolvedExtra.parentTx.amount)
+        : parseEuroAmount(resolvedExtra.parentTx.amount, 0);
+      defaultAmt = (resolvedExtra.extra.amount !== undefined && resolvedExtra.extra.amount !== null && resolvedExtra.extra.amount !== '')
+        ? parseEuroAmount(resolvedExtra.extra.amount, baseParentAmt)
+        : baseParentAmt;
+    } else if (tx) {
+      const step = this._getEffectiveRateStep(tx, month);
+      defaultAmt = step?.amount !== undefined && step.amount !== '' ? parseEuroAmount(step.amount, tx.amount) : parseEuroAmount(tx.amount, 0);
+    }
+
+    if (resolvedExtra) {
+      defaultTitle = resolvedExtra.extra.title || `Paga Extra ${resolvedExtra.parentTx.title}`;
+      defaultDay = Number(resolvedExtra.extra.dayOfMonth) || 25;
+      defaultCategory = resolvedExtra.parentTx.category || 'Nóminas';
+    } else if (tx) {
+      defaultTitle = tx.title;
+      defaultDay = tx.dayOfMonth || 1;
+      defaultCategory = tx.category || 'General';
+    }
+
     const overrideObj = {
       id: existingOverride ? existingOverride.id : `ovr-${Date.now()}`,
       transactionId: realTxId,
       month: month,
-      title: updates.title !== undefined ? updates.title : (existingOverride?.title || (tx ? tx.title : 'Modificación Puntual')),
+      title: updates.title !== undefined ? updates.title : (existingOverride?.title || defaultTitle),
       amount: updates.amount !== undefined ? parseEuroAmount(updates.amount, defaultAmt) : defaultAmt,
-      dayOfMonth: updates.dayOfMonth !== undefined ? Number(updates.dayOfMonth) : (existingOverride?.dayOfMonth !== undefined ? existingOverride.dayOfMonth : (tx ? tx.dayOfMonth : 1)),
-      category: updates.category !== undefined ? updates.category : (existingOverride?.category || (tx ? tx.category : 'General')),
+      dayOfMonth: updates.dayOfMonth !== undefined ? Number(updates.dayOfMonth) : (existingOverride?.dayOfMonth !== undefined ? existingOverride.dayOfMonth : defaultDay),
+      category: updates.category !== undefined ? updates.category : (existingOverride?.category || defaultCategory),
       excluded: updates.excluded !== undefined ? Boolean(updates.excluded) : (existingOverride?.excluded || false),
       notes: updates.notes !== undefined ? updates.notes : (existingOverride?.notes || 'Modificado solo para este mes'),
       createdAt: existingOverride?.createdAt || new Date().toISOString(),
@@ -1298,6 +1499,22 @@ class Database {
   }
 
   deleteFinanceTransaction(id) {
+    // Soporte para eliminar una paga extra directamente
+    const resolvedExtra = this._resolveExtraPay(id);
+    if (resolvedExtra) {
+      resolvedExtra.parentTx.extraPays.splice(resolvedExtra.idx, 1);
+      if (this.data.finance.overrides) {
+        this.data.finance.overrides = this.data.finance.overrides.filter(o => o.transactionId !== id);
+      }
+      if (this.data.finance.payments) {
+        Object.keys(this.data.finance.payments).forEach(monthKey => {
+          if (this.data.finance.payments[monthKey]) delete this.data.finance.payments[monthKey][id];
+        });
+      }
+      this.save();
+      return { success: true, id };
+    }
+
     // Determine if id is an override id or transaction id
     const override = (this.data.finance.overrides || []).find(o => o.id === id);
     const targetTxId = override ? override.transactionId : id;
@@ -1347,17 +1564,17 @@ class Database {
       date: newPaid ? getLocalISODate() : null
     };
 
-    // Ajustar saldo real en vivo de la cuenta bancaria si el estado de pago cambió
+    // Ajustar saldo real en vivo de la cuenta bancaria con el importe EXACTO (respetando extraPays, rateSteps y overrides)
     if (prevPaid !== newPaid) {
+      const resolvedExtra = this._resolveExtraPay(txId);
       const allTx = this.data.finance.transactions || [];
-      const baseTxId = txId.includes('_extra_') ? txId.split('_extra_')[0] : txId;
-      const tx = allTx.find(t => t.id === baseTxId || t.id === txId);
+      const tx = resolvedExtra ? resolvedExtra.parentTx : allTx.find(t => t.id === txId);
 
       if (tx) {
         const accounts = this.getBankAccounts();
         let accId = tx.accountId;
         if (!accId) {
-          if (tx.loanId || tx.category === 'Vivienda' || (tx.title && tx.title.toLowerCase().includes('hipoteca')) || tx.category === 'Nóminas') {
+          if (tx.loanId || tx.category === 'Vivienda' || (tx.title && tx.title.toLowerCase().includes('hipoteca')) || tx.type === 'ingreso') {
             accId = 'acc-sabadell';
           } else if (tx.paymentMethod?.toLowerCase().includes('revolut') || tx.paymentMethod?.toLowerCase().includes('apple')) {
             accId = 'acc-revolut';
@@ -1367,14 +1584,31 @@ class Database {
         }
         const acc = accounts.find(a => a.id === accId) || accounts[0];
         if (acc) {
-          // Obtener importe efectivo (comprobando overrides)
           const override = (this.data.finance.overrides || []).find(o => o.transactionId === txId && o.month === month);
-          let amt = override?.amount !== undefined ? Number(override.amount) : Number(tx.amount || 0);
+          const step = this._getEffectiveRateStep(tx, month);
+          let amt;
 
-          // Si es hipoteca en mes 1 (2026-10), solo intereses
-          const loan = (this.data.finance.loans || []).find(l => l.id === tx.loanId);
-          if (loan && (loan.type === 'hipoteca' || loan.isLastBusinessDay) && month === (loan.startDate?.slice(0, 7) || '2026-10') && override?.amount === undefined) {
-            amt = Math.round((432000 * (0.0195 / 12)) * 100) / 100;
+          if (override?.amount !== undefined) {
+            amt = parseEuroAmount(override.amount, 0);
+          } else if (resolvedExtra) {
+            const baseParentAmt = step?.amount !== undefined && step.amount !== ''
+              ? parseEuroAmount(step.amount, tx.amount)
+              : parseEuroAmount(tx.amount, 0);
+            amt = (resolvedExtra.extra.amount !== undefined && resolvedExtra.extra.amount !== null && resolvedExtra.extra.amount !== '')
+              ? parseEuroAmount(resolvedExtra.extra.amount, baseParentAmt)
+              : baseParentAmt;
+          } else {
+            amt = step?.amount !== undefined && step.amount !== ''
+              ? parseEuroAmount(step.amount, tx.amount)
+              : parseEuroAmount(tx.amount, 0);
+          }
+
+          // Si es hipoteca en mes 1 (carencia solo intereses)
+          const loan = !resolvedExtra ? (this.data.finance.loans || []).find(l => l.id === tx.loanId) : null;
+          if (loan && (loan.type === 'hipoteca' || loan.isLastBusinessDay) && loan.firstPaymentInterestOnly !== false && month === (loan.startDate?.slice(0, 7) || '2026-10') && override?.amount === undefined) {
+            const principal = parseEuroAmount(loan.initialAmount || loan.currentBalance, 432000);
+            const annualRate = parseEuroAmount(loan.interestRate, 1.95) / 100;
+            amt = Math.round((principal * (annualRate / 12)) * 100) / 100;
           }
 
           const multiplier = tx.type === 'ingreso' ? 1 : -1;
@@ -1427,17 +1661,11 @@ class Database {
       let activeRateStep = null;
 
       if (Array.isArray(tx.rateSteps) && tx.rateSteps.length > 0) {
-        const matchingStep = tx.rateSteps.find(step => {
-          const stepStart = step.startDate ? step.startDate.slice(0, 7) : null;
-          const stepEnd = step.endDate ? step.endDate.slice(0, 7) : null;
-          if (stepStart && monthKey < stepStart) return false;
-          if (stepEnd && monthKey > stepEnd) return false;
-          return true;
-        });
+        const matchingStep = this._getEffectiveRateStep(tx, monthKey);
 
         if (matchingStep) {
           if (matchingStep.amount !== undefined && matchingStep.amount !== null && matchingStep.amount !== '') {
-            effectiveAmount = Number(matchingStep.amount) || 0;
+            effectiveAmount = parseEuroAmount(matchingStep.amount, effectiveAmount);
           }
           if (matchingStep.frequency) {
             effectiveFrequency = matchingStep.frequency;
@@ -1622,22 +1850,31 @@ class Database {
             let extraDay = extraOverride?.dayOfMonth !== undefined ? Number(extraOverride.dayOfMonth) : (Number(extra.dayOfMonth) || 25);
             const safeExtraDay = Math.min(Math.max(Math.floor(extraDay) || 25, 1), daysInMonth);
             const baseExtraAmt = (extra.amount !== undefined && extra.amount !== null && extra.amount !== '')
-              ? Number(extra.amount)
+              ? parseEuroAmount(extra.amount, effectiveAmount)
               : effectiveAmount;
-            const finalExtraAmt = extraOverride?.amount !== undefined ? Number(extraOverride.amount) : baseExtraAmt;
+            const finalExtraAmt = extraOverride?.amount !== undefined ? parseEuroAmount(extraOverride.amount, baseExtraAmt) : baseExtraAmt;
+
+            const extraAccId = tx.accountId || 'acc-sabadell';
+            const extraBankName = tx.bank || 'Banco Sabadell';
+            const rawExtraTitle = extraOverride?.title || extra.title || 'Paga Extra';
+            const ownerSuffix = tx.title && !rawExtraTitle.toLowerCase().includes(tx.title.toLowerCase())
+              ? ` · ${tx.title}`
+              : '';
 
             items.push({
               id: extraId,
               parentTxId: tx.id,
+              payrollOwner: tx.title,
               extraPayId: extra.id || `extra-${idx}`,
               isExtraPay: true,
-              title: extraOverride?.title || extra.title || `Paga Extra ${tx.title}`,
+              title: `${rawExtraTitle}${ownerSuffix}`,
+              rawExtraTitle,
               originalAmount: baseExtraAmt,
               amount: finalExtraAmt,
               type: 'ingreso',
               category: tx.category || 'Nóminas',
               categoryGroup: 'Ingresos',
-              categoryColor: '#30d158',
+              categoryColor: '#1B6B4B',
               categoryIcon: 'Sparkles',
               frequency: 'anual',
               isRecurring: false,
@@ -1648,6 +1885,9 @@ class Database {
               paid: Boolean(extraPaymentInfo.paid),
               paidDate: extraPaymentInfo.date,
               loanId: null,
+              accountId: extraAccId,
+              bankName: extraBankName,
+              cardName: 'Paga Extra',
               notes: extra.notes || `Paga extra asociada a ${tx.title}`,
               active: true
             });
@@ -1771,10 +2011,11 @@ class Database {
       const accPaidExpenses = round2(accItems.filter(i => i.type === 'gasto' && i.paid).reduce((sum, i) => sum + (Number(i.amount) || 0), 0));
       const accPendingExpenses = round2(accItems.filter(i => i.type === 'gasto' && !i.paid).reduce((sum, i) => sum + (Number(i.amount) || 0), 0));
       const accPaidIncome = round2(accItems.filter(i => i.type === 'ingreso' && i.paid).reduce((sum, i) => sum + (Number(i.amount) || 0), 0));
+      const accPendingIncome = round2(accItems.filter(i => i.type === 'ingreso' && !i.paid).reduce((sum, i) => sum + (Number(i.amount) || 0), 0));
 
       const liveBalance = round2(acc.balance || 0);
-      // Previsión de saldo a fin de mes descontando recibos pendientes
-      const projectedBalance = round2(liveBalance - accPendingExpenses);
+      // Previsión de saldo a fin de mes sumando ingresos pendientes y descontando recibos pendientes
+      const projectedBalance = round2(liveBalance + accPendingIncome - accPendingExpenses);
 
       return {
         ...acc,
@@ -1783,6 +2024,7 @@ class Database {
         monthPaidExpenses: accPaidExpenses,
         monthPendingExpenses: accPendingExpenses,
         monthPaidIncome: accPaidIncome,
+        monthPendingIncome: accPendingIncome,
         projectedBalance,
         itemsCount: accItems.length
       };
@@ -1790,6 +2032,21 @@ class Database {
 
     const totalCashBalance = round2(bankAccounts.reduce((sum, a) => sum + (Number(a.balance) || 0), 0));
     const totalProjectedCash = round2(accountsSummary.reduce((sum, a) => sum + (Number(a.projectedBalance) || 0), 0));
+
+    // Serie acumulada día a día del mes para gráfico interactivo de flujo de caja
+    let runningNet = 0;
+    const dailyCashflowSeries = [];
+    for (let day = 1; day <= daysInMonth; day++) {
+      const d = dailyBreakdown[day];
+      runningNet = round2(runningNet + (d.dayIncome || 0) - (d.dayExpenses || 0));
+      dailyCashflowSeries.push({
+        day,
+        label: `${day}`,
+        income: d.dayIncome || 0,
+        expenses: d.dayExpenses || 0,
+        netCumulative: runningNet
+      });
+    }
 
     return {
       month: monthKey,
@@ -1801,6 +2058,7 @@ class Database {
       isCurrentCalendarMonth,
       items,
       dailyBreakdown,
+      dailyCashflowSeries,
       totalIncome,
       totalExpenses,
       projectedBalance,
@@ -2478,7 +2736,7 @@ class Database {
     const device = this.data.domotics.devices.find(d => d.id === id);
     if (device) {
       Object.assign(device, updates);
-      this.save();
+      this.save({ syncFinanceRelational: false });
     }
     return device;
   }
@@ -2487,7 +2745,7 @@ class Database {
     const device = this.data.domotics.devices.find(d => d.id === id);
     if (device) {
       device.state = !device.state;
-      this.save();
+      this.save({ syncFinanceRelational: false });
     }
     return device;
   }
@@ -2523,7 +2781,7 @@ class Database {
       });
     }
 
-    this.save();
+    this.save({ syncFinanceRelational: false });
     return { success: true, scene, devices: this.data.domotics.devices };
   }
 
@@ -2535,7 +2793,7 @@ class Database {
       configured: true,
       lastSync: new Date().toISOString()
     });
-    this.save();
+    this.save({ syncFinanceRelational: false });
     return this.data.domotics.connectors[type];
   }
 
@@ -2555,7 +2813,7 @@ class Database {
       }
     });
 
-    this.save();
+    this.save({ syncFinanceRelational: false });
     return {
       success: true,
       connectorType,
@@ -2614,7 +2872,7 @@ class Database {
 
     if (!this.data.documents) this.data.documents = [];
     this.data.documents.unshift(newDoc);
-    this.save();
+    this.save({ syncFinanceRelational: false });
     return newDoc;
   }
 
@@ -2625,14 +2883,14 @@ class Database {
         updates.tags = updates.tags.split(',').map(t => t.trim());
       }
       Object.assign(doc, updates);
-      this.save();
+      this.save({ syncFinanceRelational: false });
     }
     return doc;
   }
 
   deleteDocument(id) {
     this.data.documents = this.data.documents.filter(d => d.id !== id);
-    this.save();
+    this.save({ syncFinanceRelational: false });
     return { success: true, id };
   }
 }

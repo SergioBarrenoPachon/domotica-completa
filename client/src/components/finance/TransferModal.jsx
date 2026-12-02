@@ -1,17 +1,8 @@
-import React, { useState } from 'react';
-import {
-  X,
-  ArrowRightLeft,
-  ArrowDown,
-  Landmark,
-  CreditCard,
-  ShieldCheck,
-  Check,
-  Zap
-} from 'lucide-react';
-import { motion, AnimatePresence } from 'framer-motion';
+import React, { useState, useEffect } from 'react';
+import { ArrowDown, Check } from 'lucide-react';
+import Modal from '../Modal';
 import { notify } from '../feedback/feedback';
-import confetti from 'canvas-confetti';
+import { formatMoney, parseEuro } from '../../utils/format';
 
 export default function TransferModal({
   isOpen,
@@ -25,25 +16,22 @@ export default function TransferModal({
   const [concept, setConcept] = useState('Traspaso de fondos');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  if (!isOpen) return null;
-
-  const fromAcc = accounts.find(a => a.id === fromAccountId);
-  const toAcc = accounts.find(a => a.id === toAccountId);
+  useEffect(() => {
+    if (isOpen && accounts.length >= 2) {
+      setFromAccountId((prev) => (accounts.some((a) => a.id === prev) ? prev : accounts[0].id));
+      setToAccountId((prev) => (accounts.some((a) => a.id === prev) ? prev : accounts[1].id));
+    }
+  }, [isOpen, accounts]);
 
   const handleSwap = () => {
-    const temp = fromAccountId;
     setFromAccountId(toAccountId);
-    setToAccountId(temp);
-  };
-
-  const handleQuickAmount = (val) => {
-    setAmount(String(val));
+    setToAccountId(fromAccountId);
   };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    const cleanAmount = parseFloat(String(amount).replace(',', '.'));
-    if (isNaN(cleanAmount) || cleanAmount <= 0) {
+    const cleanAmount = parseEuro(amount, NaN);
+    if (Number.isNaN(cleanAmount) || cleanAmount <= 0) {
       notify.error('Introduce un importe válido mayor que 0');
       return;
     }
@@ -62,11 +50,10 @@ export default function TransferModal({
           concept: concept.trim() || 'Traspaso de fondos'
         });
       }
-      confetti({ particleCount: 30, spread: 60, origin: { y: 0.6 } });
-      notify.success(`Traspaso de ${cleanAmount.toFixed(2)}€ completado con éxito`);
+      notify.success(`Traspaso de ${formatMoney(cleanAmount)}€ completado`);
+      setAmount('');
       onClose();
     } catch (err) {
-      console.error('Error en transferencia:', err);
       notify.error('Error: ' + err.message);
     } finally {
       setIsSubmitting(false);
@@ -74,163 +61,122 @@ export default function TransferModal({
   };
 
   return (
-    <AnimatePresence>
-      <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-        {/* Backdrop */}
-        <motion.div
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          onClick={onClose}
-          className="fixed inset-0 bg-black/75 backdrop-blur-md"
-        />
+    <Modal
+      isOpen={isOpen}
+      onClose={onClose}
+      title="Traspaso entre Cuentas"
+      subtitle="Actualiza el saldo en tiempo real entre tus bancos"
+      maxWidth="max-w-md"
+    >
+      <form onSubmit={handleSubmit} className="space-y-4">
+        <div className="space-y-1.5">
+          <label className="font-mono text-[10.5px] uppercase tracking-wider text-ink-muted font-bold block">
+            Cuenta de Origen
+          </label>
+          <select
+            value={fromAccountId}
+            onChange={(e) => setFromAccountId(e.target.value)}
+            className="w-full min-h-[48px] px-3.5 py-2.5 rounded-xl atelier-input text-sm font-semibold"
+          >
+            {accounts.map((acc) => (
+              <option key={acc.id} value={acc.id}>
+                {acc.name} — {formatMoney(acc.balance)}€
+              </option>
+            ))}
+          </select>
+        </div>
 
-        {/* Modal Dialog */}
-        <motion.div
-          initial={{ opacity: 0, scale: 0.95, y: 15 }}
-          animate={{ opacity: 1, scale: 1, y: 0 }}
-          exit={{ opacity: 0, scale: 0.95, y: 15 }}
-          transition={{ type: 'spring', stiffness: 350, damping: 25 }}
-          className="relative w-full max-w-md bg-gradient-to-b from-slate-900 to-slate-950 border border-white/14 rounded-[32px] p-6 shadow-2xl z-10 overflow-hidden"
-        >
-          {/* Luz ambiental */}
-          <div className="absolute top-0 right-0 w-48 h-48 bg-sky-500/10 rounded-full blur-3xl pointer-events-none" />
+        <div className="flex justify-center -my-1">
+          <button
+            type="button"
+            onClick={handleSwap}
+            className="min-w-[44px] min-h-[44px] rounded-xl bg-recessed hover:bg-plate border border-line text-ink flex items-center justify-center touch-press"
+            title="Invertir origen y destino"
+            aria-label="Invertir cuentas"
+          >
+            <ArrowDown className="w-4 h-4" />
+          </button>
+        </div>
 
-          {/* Header */}
-          <div className="flex items-center justify-between pb-4 border-b border-white/10 relative z-10">
-            <div className="flex items-center gap-2.5">
-              <div className="w-10 h-10 rounded-2xl bg-sky-500/15 text-sky-300 border border-sky-400/25 flex items-center justify-center">
-                <ArrowRightLeft className="w-5 h-5" />
-              </div>
-              <div>
-                <h3 className="text-lg font-extrabold text-white font-display tracking-tight">
-                  Traspaso entre Cuentas
-                </h3>
-                <p className="text-xs text-slate-400">
-                  Mueve saldo en tiempo real entre tus bancos
-                </p>
-              </div>
-            </div>
+        <div className="space-y-1.5">
+          <label className="font-mono text-[10.5px] uppercase tracking-wider text-ink-muted font-bold block">
+            Cuenta de Destino
+          </label>
+          <select
+            value={toAccountId}
+            onChange={(e) => setToAccountId(e.target.value)}
+            className="w-full min-h-[48px] px-3.5 py-2.5 rounded-xl atelier-input text-sm font-semibold"
+          >
+            {accounts.map((acc) => (
+              <option key={acc.id} value={acc.id}>
+                {acc.name} — {formatMoney(acc.balance)}€
+              </option>
+            ))}
+          </select>
+        </div>
 
-            <button
-              onClick={onClose}
-              className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center transition-colors"
-            >
-              <X className="w-4 h-4" />
-            </button>
+        <div className="space-y-2">
+          <label className="font-mono text-[10.5px] uppercase tracking-wider text-ink-muted font-bold block">
+            Importe (€)
+          </label>
+          <div className="relative">
+            <input
+              type="number"
+              step="0.01"
+              required
+              placeholder="0,00"
+              value={amount}
+              onChange={(e) => setAmount(e.target.value)}
+              className="w-full min-h-[54px] px-4 pr-10 rounded-xl atelier-input text-2xl font-bold font-mono tabular"
+            />
+            <span className="absolute right-4 top-1/2 -translate-y-1/2 font-mono text-xl text-ink-muted">€</span>
           </div>
 
-          <form onSubmit={handleSubmit} className="mt-5 space-y-4 relative z-10">
-            {/* Origen */}
-            <div className="space-y-1.5">
-              <label className="text-xs font-bold uppercase tracking-wider text-slate-400 font-display">
-                Cuenta de Origen (Sale el dinero)
-              </label>
-              <select
-                value={fromAccountId}
-                onChange={(e) => setFromAccountId(e.target.value)}
-                className="w-full px-3.5 py-2.5 rounded-2xl bg-white/5 border border-white/12 text-white font-semibold focus:outline-none focus:border-sky-400"
-              >
-                {accounts.map(acc => (
-                  <option key={acc.id} value={acc.id} className="bg-slate-900 text-white">
-                    {acc.name} — Saldo: {(acc.balance || 0).toLocaleString('es-ES', { minimumFractionDigits: 2 })}€
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            {/* Botón Swap */}
-            <div className="flex justify-center -my-1">
+          <div className="flex items-center gap-1.5 flex-wrap">
+            {[50, 100, 200, 500, 1000].map((val) => (
               <button
                 type="button"
-                onClick={handleSwap}
-                className="p-2 rounded-full bg-white/10 hover:bg-white/20 text-sky-300 border border-white/10 transition-transform active:rotate-180"
-                title="Invertir origen y destino"
+                key={val}
+                onClick={() => setAmount(String(val))}
+                className="min-h-[38px] px-3 rounded-lg bg-recessed hover:bg-plate border border-line text-ink font-mono text-xs font-bold touch-press"
               >
-                <ArrowDown className="w-4 h-4" />
+                {val}€
               </button>
-            </div>
+            ))}
+          </div>
+        </div>
 
-            {/* Destino */}
-            <div className="space-y-1.5">
-              <label className="text-xs font-bold uppercase tracking-wider text-slate-400 font-display">
-                Cuenta de Destino (Entra el dinero)
-              </label>
-              <select
-                value={toAccountId}
-                onChange={(e) => setToAccountId(e.target.value)}
-                className="w-full px-3.5 py-2.5 rounded-2xl bg-white/5 border border-white/12 text-white font-semibold focus:outline-none focus:border-sky-400"
-              >
-                {accounts.map(acc => (
-                  <option key={acc.id} value={acc.id} className="bg-slate-900 text-white">
-                    {acc.name} — Saldo: {(acc.balance || 0).toLocaleString('es-ES', { minimumFractionDigits: 2 })}€
-                  </option>
-                ))}
-              </select>
-            </div>
+        <div className="space-y-1.5">
+          <label className="font-mono text-[10.5px] uppercase tracking-wider text-ink-muted font-bold block">
+            Concepto
+          </label>
+          <input
+            type="text"
+            value={concept}
+            onChange={(e) => setConcept(e.target.value)}
+            placeholder="Ej: Aportación mensual gastos"
+            className="w-full min-h-[46px] px-3.5 py-2 rounded-xl atelier-input text-sm"
+          />
+        </div>
 
-            {/* Importe */}
-            <div className="space-y-1.5">
-              <label className="text-xs font-bold uppercase tracking-wider text-slate-400 font-display">
-                Importe a Transferir (€)
-              </label>
-              <div className="relative">
-                <input
-                  type="number"
-                  step="0.01"
-                  required
-                  placeholder="0,00"
-                  value={amount}
-                  onChange={(e) => setAmount(e.target.value)}
-                  className="w-full px-4 py-3 rounded-2xl bg-white/5 border border-white/12 text-2xl font-black font-mono text-white placeholder-slate-500 focus:outline-none focus:border-sky-400"
-                />
-                <span className="absolute right-4 top-3 text-2xl font-mono text-slate-400">€</span>
-              </div>
-
-              {/* Botones rápidos de importe */}
-              <div className="flex items-center gap-2 pt-1 flex-wrap">
-                {[50, 100, 200, 500, 1000].map(val => (
-                  <button
-                    type="button"
-                    key={val}
-                    onClick={() => handleQuickAmount(val)}
-                    className="text-xs px-2.5 py-1 rounded-lg bg-white/5 hover:bg-white/10 text-slate-300 font-mono font-bold border border-white/10 transition-colors"
-                  >
-                    +{val}€
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {/* Concepto */}
-            <div className="space-y-1.5">
-              <label className="text-xs font-bold uppercase tracking-wider text-slate-400 font-display">
-                Concepto / Motivo
-              </label>
-              <input
-                type="text"
-                value={concept}
-                onChange={(e) => setConcept(e.target.value)}
-                placeholder="Ej: Aportación mensual gastos Revolut"
-                className="w-full px-3.5 py-2 rounded-2xl bg-white/5 border border-white/12 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-sky-400"
-              />
-            </div>
-
-            {/* Botón Submit */}
-            <div className="pt-2">
-              <button
-                type="submit"
-                disabled={isSubmitting}
-                className="w-full py-3.5 rounded-2xl bg-gradient-to-r from-sky-500 to-indigo-600 hover:from-sky-400 hover:to-indigo-500 text-white font-extrabold text-sm flex items-center justify-center gap-2 shadow-lg shadow-sky-500/25 transition-all touch-press disabled:opacity-50"
-              >
-                <Check className="w-4 h-4 stroke-[3]" />
-                <span>{isSubmitting ? 'Procesando Traspaso...' : 'Confirmar Traspaso de Fondos'}</span>
-              </button>
-            </div>
-          </form>
-        </motion.div>
-      </div>
-    </AnimatePresence>
+        <div className="pt-2 flex items-center justify-end gap-2.5">
+          <button
+            type="button"
+            onClick={onClose}
+            className="min-h-touch px-4 rounded-xl bg-recessed text-ink-secondary font-semibold text-sm touch-press"
+          >
+            Cancelar
+          </button>
+          <button
+            type="submit"
+            disabled={isSubmitting}
+            className="flex-1 sm:flex-initial min-h-touch px-6 rounded-xl bg-ink text-plate font-semibold text-sm flex items-center justify-center gap-2 touch-press disabled:opacity-50"
+          >
+            <Check className="w-4 h-4" />
+            <span>{isSubmitting ? 'Procesando...' : 'Confirmar traspaso'}</span>
+          </button>
+        </div>
+      </form>
+    </Modal>
   );
 }
-

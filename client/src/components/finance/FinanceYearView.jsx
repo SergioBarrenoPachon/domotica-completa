@@ -496,54 +496,54 @@ export default function FinanceYearView({
                 <AreaChart data={displayMonths} margin={{ top: 10, right: 15, left: -10, bottom: 0 }}>
                   <defs>
                     <linearGradient id="colorIncome" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="#30d158" stopOpacity={0.45}/>
-                      <stop offset="95%" stopColor="#30d158" stopOpacity={0.0}/>
+                      <stop offset="5%" stopColor="var(--accent-moss)" stopOpacity={0.32}/>
+                      <stop offset="95%" stopColor="var(--accent-moss)" stopOpacity={0.0}/>
                     </linearGradient>
                     <linearGradient id="colorExpenses" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="#ff453a" stopOpacity={0.35}/>
-                      <stop offset="95%" stopColor="#ff453a" stopOpacity={0.0}/>
+                      <stop offset="5%" stopColor="var(--accent-signal)" stopOpacity={0.26}/>
+                      <stop offset="95%" stopColor="var(--accent-signal)" stopOpacity={0.0}/>
                     </linearGradient>
                     <linearGradient id="colorBalance" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="#0a84ff" stopOpacity={0.35}/>
-                      <stop offset="95%" stopColor="#0a84ff" stopOpacity={0.0}/>
+                      <stop offset="5%" stopColor="var(--accent-cobalt)" stopOpacity={0.26}/>
+                      <stop offset="95%" stopColor="var(--accent-cobalt)" stopOpacity={0.0}/>
                     </linearGradient>
                   </defs>
-                  <CartesianGrid strokeDasharray="3 3" stroke="rgba(255, 255, 255, 0.08)" />
-                  <XAxis dataKey="shortName" stroke="rgba(255, 255, 255, 0.45)" fontSize={12} tickLine={false} />
-                  <YAxis stroke="rgba(255, 255, 255, 0.45)" fontSize={12} tickLine={false} tickFormatter={(val) => `${Math.round(val)}€`} />
+                  <CartesianGrid strokeDasharray="3 3" stroke="var(--border-hairline)" />
+                  <XAxis dataKey="shortName" stroke="var(--ink-muted)" fontSize={12} tickLine={false} />
+                  <YAxis stroke="var(--ink-muted)" fontSize={12} tickLine={false} tickFormatter={(val) => `${Math.round(val)}€`} />
                   <Tooltip content={<CustomChartTooltip />} />
                   <Legend wrapperStyle={{ fontSize: '12px', paddingTop: '10px' }} />
-                  <ReferenceLine y={0} stroke="rgba(255, 255, 255, 0.2)" strokeDasharray="3 3" />
-                  <Area type="monotone" dataKey="income" name="Ingresos (+€)" stroke="#30d158" strokeWidth={3} fillOpacity={1} fill="url(#colorIncome)" />
-                  <Area type="monotone" dataKey="expenses" name="Gastos (-€)" stroke="#ff453a" strokeWidth={2.5} fillOpacity={1} fill="url(#colorExpenses)" />
-                  <Line type="monotone" dataKey="balance" name="Saldo Neto Mes" stroke="#0a84ff" strokeWidth={3} dot={{ fill: '#0a84ff', r: 4 }} activeDot={{ r: 6 }} />
+                  <ReferenceLine y={0} stroke="var(--border-strong)" strokeDasharray="3 3" />
+                  <Area type="monotone" dataKey="income" name="Ingresos (+€)" stroke="var(--accent-moss)" strokeWidth={2.5} fillOpacity={1} fill="url(#colorIncome)" />
+                  <Area type="monotone" dataKey="expenses" name="Gastos (-€)" stroke="var(--accent-signal)" strokeWidth={2.5} fillOpacity={1} fill="url(#colorExpenses)" />
+                  <Line type="monotone" dataKey="balance" name="Saldo Neto Mes" stroke="var(--accent-cobalt)" strokeWidth={2.5} dot={{ fill: 'var(--accent-cobalt)', r: 4 }} activeDot={{ r: 6 }} />
                 </AreaChart>
               ) : chartType === 'bars' ? (
                 <BarChart data={displayMonths} margin={{ top: 10, right: 15, left: -10, bottom: 0 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="rgba(255, 255, 255, 0.08)" />
-                  <XAxis dataKey="shortName" stroke="rgba(255, 255, 255, 0.45)" fontSize={12} tickLine={false} />
-                  <YAxis stroke="rgba(255, 255, 255, 0.45)" fontSize={12} tickLine={false} tickFormatter={(val) => `${Math.round(val)}€`} />
+                  <CartesianGrid strokeDasharray="3 3" stroke="var(--border-hairline)" />
+                  <XAxis dataKey="shortName" stroke="var(--ink-muted)" fontSize={12} tickLine={false} />
+                  <YAxis stroke="var(--ink-muted)" fontSize={12} tickLine={false} tickFormatter={(val) => `${Math.round(val)}€`} />
                   <Tooltip content={<CustomChartTooltip />} />
                   <Legend wrapperStyle={{ fontSize: '12px', paddingTop: '10px' }} />
-                  <Bar dataKey="income" name="Ingresos (+€)" fill="#30d158" radius={[8, 8, 0, 0]} maxBarSize={32} />
-                  <Bar dataKey="expenses" name="Gastos (-€)" fill="#ff453a" radius={[8, 8, 0, 0]} maxBarSize={32} />
-                  <Bar dataKey="balance" name="Saldo Neto" fill="#0a84ff" radius={[6, 6, 0, 0]} maxBarSize={20} />
+                  <Bar dataKey="income" name="Ingresos (+€)" fill="var(--accent-moss)" radius={[6, 6, 0, 0]} maxBarSize={32} />
+                  <Bar dataKey="expenses" name="Gastos (-€)" fill="var(--accent-signal)" radius={[6, 6, 0, 0]} maxBarSize={32} />
+                  <Bar dataKey="balance" name="Saldo Neto" fill="var(--accent-cobalt)" radius={[5, 5, 0, 0]} maxBarSize={20} />
                 </BarChart>
               ) : (
                 <AreaChart data={displayMonths} margin={{ top: 10, right: 15, left: -10, bottom: 0 }}>
                   <defs>
                     <linearGradient id="colorCumulative" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="#f59e0b" stopOpacity={0.5}/>
-                      <stop offset="95%" stopColor="#f59e0b" stopOpacity={0.0}/>
+                      <stop offset="5%" stopColor="var(--accent-ochre)" stopOpacity={0.38}/>
+                      <stop offset="95%" stopColor="var(--accent-ochre)" stopOpacity={0.0}/>
                     </linearGradient>
                   </defs>
-                  <CartesianGrid strokeDasharray="3 3" stroke="rgba(255, 255, 255, 0.08)" />
-                  <XAxis dataKey="shortName" stroke="rgba(255, 255, 255, 0.45)" fontSize={12} tickLine={false} />
-                  <YAxis stroke="rgba(255, 255, 255, 0.45)" fontSize={12} tickLine={false} tickFormatter={(val) => `${Math.round(val)}€`} />
+                  <CartesianGrid strokeDasharray="3 3" stroke="var(--border-hairline)" />
+                  <XAxis dataKey="shortName" stroke="var(--ink-muted)" fontSize={12} tickLine={false} />
+                  <YAxis stroke="var(--ink-muted)" fontSize={12} tickLine={false} tickFormatter={(val) => `${Math.round(val)}€`} />
                   <Tooltip content={<CustomChartTooltip />} />
                   <Legend wrapperStyle={{ fontSize: '12px', paddingTop: '10px' }} />
-                  <ReferenceLine y={0} stroke="rgba(255, 255, 255, 0.2)" strokeDasharray="3 3" />
-                  <Area type="monotone" dataKey="cumulativeSavings" name="Ahorro Neto Acumulado Progresivo (€)" stroke="#f59e0b" strokeWidth={3.5} fillOpacity={1} fill="url(#colorCumulative)" dot={{ fill: '#f59e0b', r: 4 }} activeDot={{ r: 7 }} />
+                  <ReferenceLine y={0} stroke="var(--border-strong)" strokeDasharray="3 3" />
+                  <Area type="monotone" dataKey="cumulativeSavings" name="Ahorro Neto Acumulado Progresivo (€)" stroke="var(--accent-ochre)" strokeWidth={3} fillOpacity={1} fill="url(#colorCumulative)" dot={{ fill: 'var(--accent-ochre)', r: 4 }} activeDot={{ r: 7 }} />
                 </AreaChart>
               )}
             </ResponsiveContainer>

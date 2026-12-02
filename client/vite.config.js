@@ -40,9 +40,6 @@ export default defineConfig({
             if (normalizedId.includes('/lucide-react/')) {
               return 'vendor-icons';
             }
-            if (normalizedId.includes('/canvas-confetti/')) {
-              return 'vendor-confetti';
-            }
             if (
               normalizedId.includes('/node_modules/react/') ||
               normalizedId.includes('/node_modules/react-dom/') ||

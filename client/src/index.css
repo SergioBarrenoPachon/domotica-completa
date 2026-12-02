@@ -2,32 +2,152 @@
 @tailwind components;
 @tailwind utilities;
 
+/* ============================================================================
+   ATELIER — TACTILE ARCHITECTURAL INSTRUMENT DESIGN SYSTEM
+   Daylight Ceramic (default) & Night Obsidian Hardware
+   ============================================================================ */
+
+:root,
+[data-theme="ceramic"] {
+  color-scheme: light;
+  --bg-canvas: #EFECE4;
+  --bg-plate: #FAF8F3;
+  --bg-elevated: #FFFFFF;
+  --bg-recessed: #E5E1D6;
+  --bg-chrome: rgba(239, 236, 228, 0.90);
+
+  --ink-primary: #171614;
+  --ink-secondary: #4B4842;
+  --ink-muted: #78736A;
+  --ink-on-accent: #FAF8F3;
+
+  --border-hairline: rgba(23, 22, 20, 0.11);
+  --border-strong: rgba(23, 22, 20, 0.22);
+  --grid-dot: rgba(23, 22, 20, 0.085);
+
+  --accent-signal: #D94625;
+  --accent-signal-hover: #BA371A;
+  --accent-signal-soft: rgba(217, 70, 37, 0.10);
+
+  --accent-moss: #1B6B4B;
+  --accent-moss-soft: rgba(27, 107, 75, 0.11);
+
+  --accent-ochre: #B56E0C;
+  --accent-ochre-soft: rgba(181, 110, 12, 0.11);
+
+  --accent-cobalt: #1E52B5;
+  --accent-cobalt-soft: rgba(30, 82, 181, 0.10);
+
+  --accent-plum: #6B3FA0;
+  --accent-plum-soft: rgba(107, 63, 160, 0.10);
+
+  --shadow-plate: 0 1px 2px rgba(23, 22, 20, 0.05), 0 6px 18px -10px rgba(23, 22, 20, 0.12);
+  --shadow-elevated: 0 14px 36px -14px rgba(23, 22, 20, 0.20), 0 2px 6px rgba(23, 22, 20, 0.06);
+  --shadow-recessed: inset 0 1px 3px rgba(23, 22, 20, 0.09);
+  --shadow-hardware: 0 2px 0 rgba(23, 22, 20, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.85);
+  --shadow-bezel: inset 0 1px 0 rgba(255, 255, 255, 0.75);
+}
+
+[data-theme="obsidian"] {
+  color-scheme: dark;
+  --bg-canvas: #111110;
+  --bg-plate: #1A1917;
+  --bg-elevated: #23221F;
+  --bg-recessed: #0C0C0B;
+  --bg-chrome: rgba(17, 17, 16, 0.90);
+
+  --ink-primary: #F2EFE9;
+  --ink-secondary: #B8B3A8;
+  --ink-muted: #827D73;
+  --ink-on-accent: #111110;
+
+  --border-hairline: rgba(242, 239, 233, 0.10);
+  --border-strong: rgba(242, 239, 233, 0.22);
+  --grid-dot: rgba(242, 239, 233, 0.065);
+
+  --accent-signal: #F06444;
+  --accent-signal-hover: #D94E2E;
+  --accent-signal-soft: rgba(240, 100, 68, 0.15);
+
+  --accent-moss: #3FB984;
+  --accent-moss-soft: rgba(63, 185, 132, 0.15);
+
+  --accent-ochre: #E5A032;
+  --accent-ochre-soft: rgba(229, 160, 50, 0.15);
+
+  --accent-cobalt: #5E9BFF;
+  --accent-cobalt-soft: rgba(94, 155, 255, 0.15);
+
+  --accent-plum: #B48EF0;
+  --accent-plum-soft: rgba(180, 142, 240, 0.15);
+
+  --shadow-plate: 0 1px 2px rgba(0, 0, 0, 0.35), 0 8px 22px -12px rgba(0, 0, 0, 0.55);
+  --shadow-elevated: 0 20px 44px -14px rgba(0, 0, 0, 0.72), 0 1px 0 rgba(255, 255, 255, 0.05) inset;
+  --shadow-recessed: inset 0 2px 4px rgba(0, 0, 0, 0.45);
+  --shadow-hardware: 0 2px 0 rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  --shadow-bezel: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+
 @layer base {
   :root {
-    font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    font-family: 'DM Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
     -webkit-tap-highlight-color: transparent;
     touch-action: manipulation;
   }
 
-  h1, h2, h3, h4, h5, h6, .font-display {
-    font-family: 'Outfit', -apple-system, BlinkMacSystemFont, sans-serif;
-  }
-
   html, body {
+    background-color: var(--bg-canvas);
+    color: var(--ink-primary);
     touch-action: manipulation;
     -webkit-overflow-scrolling: touch;
     overscroll-behavior-y: contain;
+    transition: background-color 0.25s ease, color 0.25s ease;
   }
 
   body {
     padding-top: env(safe-area-inset-top);
-    padding-bottom: max(1rem, env(safe-area-inset-bottom));
+    padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
     padding-left: env(safe-area-inset-left);
     padding-right: env(safe-area-inset-right);
   }
 }
 
-/* Touch Targets for Tablet & Mobile */
+/* Architectural Engineering Dot Matrix Canvas */
+.atelier-canvas {
+  background-color: var(--bg-canvas);
+  background-image: radial-gradient(var(--grid-dot) 1px, transparent 1px);
+  background-size: 22px 22px;
+}
+
+/* Editorial & Instrument Typography Helpers */
+.font-editorial {
+  font-family: 'Instrument Serif', Georgia, serif;
+  letter-spacing: -0.015em;
+}
+
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Skip link for keyboard & screen readers */
+.skip-link {
+  position: fixed;
+  top: -100px;
+  left: 16px;
+  z-index: 999;
+  padding: 10px 16px;
+  border-radius: 12px;
+  background: var(--ink-primary);
+  color: var(--bg-plate);
+  font-weight: 700;
+  font-size: 0.875rem;
+  transition: top 0.15s ease;
+}
+.skip-link:focus {
+  top: 16px;
+}
+
+/* Touch Targets */
 .min-h-touch {
   min-height: 48px;
 }
@@ -35,167 +155,287 @@
   min-width: 48px;
 }
 
-/* Prevent auto-zoom in iOS Safari on mobile/tablet forms */
 @media (max-width: 768px) {
   input, select, textarea {
     font-size: 16px !important;
   }
 }
 
-/* Allow text selection in inputs and notes */
 input, textarea, [contenteditable="true"], .selectable-text {
   user-select: text !important;
   -webkit-user-select: text !important;
 }
 
-/* Glassmorphism Styles - iOS 27 High-FPS Ultra-Fluid Translucency */
+/* ============================================================================
+   ATELIER SURFACES (Plates, Recessed Bays, Hardware Controls)
+   Also cleanly remaps legacy .glass-* utility classes
+   ============================================================================ */
+.atelier-plate,
 .glass-panel,
 .glass-ios {
-  background: rgba(14, 19, 31, 0.88);
-  border: 1px solid rgba(255, 255, 255, 0.09);
-  box-shadow: 0 10px 30px -10px rgba(0, 0, 0, 0.5), inset 0 1px 1px 0 rgba(255, 255, 255, 0.08);
+  background: var(--bg-plate);
+  border: 1px solid var(--border-hairline);
+  box-shadow: var(--shadow-plate);
 }
 
+.atelier-elevated,
 .glass-panel-elevated,
 .glass-ios-elevated {
-  background: rgba(18, 25, 41, 0.94);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  box-shadow: 0 16px 36px -12px rgba(0, 0, 0, 0.65), inset 0 1px 1.5px 0 rgba(255, 255, 255, 0.12);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-strong);
+  box-shadow: var(--shadow-elevated);
 }
 
+.atelier-recessed,
+.glass-subtle {
+  background: var(--bg-recessed);
+  border: 1px solid var(--border-hairline);
+  box-shadow: var(--shadow-recessed);
+}
+
+.atelier-chrome,
 .glass-pill,
 .glass-ios-dock {
-  background: rgba(10, 14, 24, 0.82);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  box-shadow: 0 16px 40px -10px rgba(0, 0, 0, 0.55), inset 0 1px 1px 0 rgba(255, 255, 255, 0.14);
-  transform: translateZ(0);
-  -webkit-transform: translateZ(0);
+  background: var(--bg-chrome);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border: 1px solid var(--border-strong);
+  box-shadow: var(--shadow-elevated);
 }
 
-.glass-subtle {
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-}
-
+.atelier-input,
 .glass-input {
-  background: rgba(8, 12, 20, 0.75);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  transition: border-color 0.15s ease, box-shadow 0.15s ease, background 0.15s ease;
+  background: var(--bg-recessed);
+  color: var(--ink-primary);
+  border: 1px solid var(--border-strong);
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, background-color 0.15s ease;
 }
 
+.atelier-input:focus,
 .glass-input:focus {
-  background: rgba(10, 14, 24, 0.92);
-  border-color: rgba(10, 132, 255, 0.6);
-  box-shadow: 0 0 0 3px rgba(10, 132, 255, 0.18), inset 0 1px 1px 0 rgba(255, 255, 255, 0.08);
+  background: var(--bg-elevated);
+  border-color: var(--accent-signal);
+  box-shadow: 0 0 0 3px var(--accent-signal-soft);
   outline: none;
 }
 
-/* Custom scrollbars & Hide scrollbar */
-.no-scrollbar::-webkit-scrollbar {
-  display: none;
-}
-.no-scrollbar {
-  -ms-overflow-style: none;
-  scrollbar-width: none;
-  -webkit-overflow-scrolling: touch;
-}
-
-/* iOS 27 Micro-Interactions & Haptic-Like Elastic Press */
+/* Mechanical Hardware Button Press */
 .touch-press {
-  transition: transform 0.12s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.12s ease;
+  transition: transform 0.11s cubic-bezier(0.2, 0.8, 0.2, 1), background-color 0.15s ease, border-color 0.15s ease;
   user-select: none;
   -webkit-user-select: none;
 }
 .touch-press:active {
   transform: scale(0.97);
-  opacity: 0.88;
 }
 
-/* iOS 27 Segment Controller Container & Active Pill */
-.ios-segment-track {
-  background: rgba(255, 255, 255, 0.06);
-  border: 1px solid rgba(255, 255, 255, 0.10);
-  border-radius: 9999px;
-  padding: 3px;
-  display: flex;
-  align-items: center;
-  position: relative;
+.hardware-key {
+  box-shadow: var(--shadow-hardware);
+}
+.hardware-key:active {
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.18);
+  transform: translateY(1px);
 }
 
-.ios-segment-pill-active {
-  background: rgba(255, 255, 255, 0.16);
-  border: 1px solid rgba(255, 255, 255, 0.18);
-  box-shadow: 0 4px 16px -2px rgba(0, 0, 0, 0.4), inset 0 1px 1px 0 rgba(255, 255, 255, 0.2);
-  color: #ffffff;
-  font-weight: 700;
+/* Hide scrollbars while preserving touch inertia */
+.no-scrollbar::-webkit-scrollbar,
+.scrollbar-none::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar,
+.scrollbar-none {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
 }
 
-/* Custom Apple Control Center Range Slider (Touch-First) */
-input[type=range] {
+/* ============================================================================
+   CUSTOM MACHINED TACTILE RANGE FADER
+   ============================================================================ */
+input[type="range"] {
   -webkit-appearance: none;
   appearance: none;
   background: transparent;
   cursor: pointer;
-  height: 42px;
+  height: 44px;
   touch-action: pan-y;
 }
 
-input[type=range]:focus {
+input[type="range"]:focus {
   outline: none;
 }
 
-input[type=range]::-webkit-slider-runnable-track {
-  height: 12px;
+input[type="range"]::-webkit-slider-runnable-track {
+  height: 10px;
   border-radius: 9999px;
-  background: rgba(255, 255, 255, 0.12);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.4);
+  background: var(--bg-recessed);
+  border: 1px solid var(--border-strong);
+  box-shadow: var(--shadow-recessed);
 }
 
-input[type=range]::-webkit-slider-thumb {
+input[type="range"]::-webkit-slider-thumb {
   -webkit-appearance: none;
-  height: 32px;
-  width: 32px;
-  border-radius: 50%;
-  background: #ffffff;
-  margin-top: -10px;
-  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.5), 0 0 12px rgba(255, 255, 255, 0.35);
-  border: 2px solid rgba(255, 255, 255, 0.9);
-  transition: transform 0.14s cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 0.14s ease;
+  height: 30px;
+  width: 30px;
+  border-radius: 10px;
+  background: var(--bg-elevated);
+  margin-top: -11px;
+  border: 2px solid var(--ink-primary);
+  box-shadow: var(--shadow-plate);
+  transition: transform 0.12s ease, background-color 0.12s ease;
 }
 
-input[type=range]::-webkit-slider-thumb:active {
-  transform: scale(1.15);
-  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.6), 0 0 20px rgba(10, 132, 255, 0.7);
+input[type="range"]::-webkit-slider-thumb:active {
+  transform: scale(1.12);
+  border-color: var(--accent-signal);
 }
 
-/* Ambient Pulse for Active Devices */
-@keyframes pulse-ring {
-  0% { transform: scale(0.96); opacity: 0.9; }
-  50% { transform: scale(1.04); opacity: 0.45; }
-  100% { transform: scale(0.96); opacity: 0.9; }
+/* ============================================================================
+   TOAST PROGRESS ANIMATION (Previously missing!)
+   ============================================================================ */
+@keyframes toast-shrink {
+  from { transform: scaleX(1); }
+  to { transform: scaleX(0); }
 }
 
-.pulse-active {
-  animation: pulse-ring 3s infinite ease-in-out;
+.toast-progress {
+  width: 100%;
+  transform-origin: left center;
+  animation-name: toast-shrink;
+  animation-timing-function: linear;
+  animation-fill-mode: forwards;
 }
 
-/* Global Dropdown Option & Placeholder Contrast */
+/* Native select option legibility in both themes */
 select option {
-  background-color: #0e1526 !important;
-  color: #f8fafc !important;
+  background-color: var(--bg-plate);
+  color: var(--ink-primary);
 }
 
 ::placeholder {
-  color: rgba(255, 255, 255, 0.45) !important;
+  color: var(--ink-muted);
+  opacity: 0.85;
 }
 
-/* Hide floating bottom navigation dock when any modal is open */
-body.modal-open nav.fixed {
+/* Hide mobile bottom navigation bar when any modal is open */
+body.modal-open nav[data-mobile-dock="true"] {
   opacity: 0 !important;
   pointer-events: none !important;
   transform: translateY(24px) !important;
-  transition: opacity 0.2s cubic-bezier(0.16, 1, 0.3, 1), transform 0.2s cubic-bezier(0.16, 1, 0.3, 1) !important;
+  transition: opacity 0.18s ease, transform 0.18s ease !important;
+}
+
+/* ============================================================================
+   CERAMIC LIGHT ADAPTATION LAYER FOR DEEP FINANCE SUB-MANAGERS
+   Ensures 100% WCAG contrast inside FinanceCalendar, FinanceYearView,
+   IncomeManager, ExpensesManager, LoansManager, AddExpenseModal & AdjustMonthModal
+   ============================================================================ */
+[data-theme="ceramic"] .atelier-adapt {
+  color: var(--ink-primary);
+}
+
+[data-theme="ceramic"] .atelier-adapt .text-white,
+[data-theme="ceramic"] .atelier-adapt .text-slate-100,
+[data-theme="ceramic"] .atelier-adapt .text-slate-200 {
+  color: #171614 !important;
+}
+
+[data-theme="ceramic"] .atelier-adapt .text-slate-300 {
+  color: #3E3B35 !important;
+}
+
+[data-theme="ceramic"] .atelier-adapt .text-slate-400,
+[data-theme="ceramic"] .atelier-adapt .text-slate-500 {
+  color: #676258 !important;
+}
+
+/* Preserve white ink on solid dark/colored action buttons & pills */
+[data-theme="ceramic"] .atelier-adapt button[class*="bg-emerald-500"].text-white,
+[data-theme="ceramic"] .atelier-adapt button[class*="bg-rose-500"].text-white,
+[data-theme="ceramic"] .atelier-adapt button[class*="bg-rose-600"].text-white,
+[data-theme="ceramic"] .atelier-adapt button[class*="bg-blue-500"].text-white,
+[data-theme="ceramic"] .atelier-adapt button[class*="bg-cyan-500"].text-white,
+[data-theme="ceramic"] .atelier-adapt button[class*="bg-indigo-500"].text-white,
+[data-theme="ceramic"] .atelier-adapt button[class*="bg-purple-500"].text-white,
+[data-theme="ceramic"] .atelier-adapt button[class*="bg-sky-500"].text-white,
+[data-theme="ceramic"] .atelier-adapt button[class*="bg-brand-500"].text-white,
+[data-theme="ceramic"] .atelier-adapt button[class*="bg-slate-900"].text-white,
+[data-theme="ceramic"] .atelier-adapt button[class*="from-emerald-500"].text-white,
+[data-theme="ceramic"] .atelier-adapt button[class*="from-rose-500"].text-white,
+[data-theme="ceramic"] .atelier-adapt button[class*="from-sky-500"].text-white,
+[data-theme="ceramic"] .atelier-adapt button[class*="from-purple-500"].text-white,
+[data-theme="ceramic"] .atelier-adapt button[class*="from-indigo-500"].text-white,
+[data-theme="ceramic"] .atelier-adapt .keep-white-ink,
+[data-theme="ceramic"] .atelier-adapt .keep-white-ink * {
+  color: #FAF8F3 !important;
+}
+
+/* High-contrast ceramic accent ink overrides */
+[data-theme="ceramic"] .atelier-adapt .text-emerald-300,
+[data-theme="ceramic"] .atelier-adapt .text-emerald-400,
+[data-theme="ceramic"] .atelier-adapt .text-emerald-200 {
+  color: #145B3E !important;
+}
+
+[data-theme="ceramic"] .atelier-adapt .text-amber-200,
+[data-theme="ceramic"] .atelier-adapt .text-amber-300,
+[data-theme="ceramic"] .atelier-adapt .text-amber-400 {
+  color: #9A5804 !important;
+}
+
+[data-theme="ceramic"] .atelier-adapt .text-rose-200,
+[data-theme="ceramic"] .atelier-adapt .text-rose-300,
+[data-theme="ceramic"] .atelier-adapt .text-rose-400 {
+  color: #B8311A !important;
+}
+
+[data-theme="ceramic"] .atelier-adapt .text-cyan-200,
+[data-theme="ceramic"] .atelier-adapt .text-cyan-300,
+[data-theme="ceramic"] .atelier-adapt .text-cyan-400,
+[data-theme="ceramic"] .atelier-adapt .text-sky-200,
+[data-theme="ceramic"] .atelier-adapt .text-sky-300,
+[data-theme="ceramic"] .atelier-adapt .text-blue-200,
+[data-theme="ceramic"] .atelier-adapt .text-blue-300,
+[data-theme="ceramic"] .atelier-adapt .text-blue-400 {
+  color: #1849A3 !important;
+}
+
+[data-theme="ceramic"] .atelier-adapt .text-purple-200,
+[data-theme="ceramic"] .atelier-adapt .text-purple-300,
+[data-theme="ceramic"] .atelier-adapt .text-purple-400,
+[data-theme="ceramic"] .atelier-adapt .text-indigo-200,
+[data-theme="ceramic"] .atelier-adapt .text-indigo-300,
+[data-theme="ceramic"] .atelier-adapt .text-violet-300,
+[data-theme="ceramic"] .atelier-adapt .text-violet-400 {
+  color: #5C3291 !important;
+}
+
+/* Translucent dark surfaces -> Warm porcelain & stone plates */
+[data-theme="ceramic"] .atelier-adapt [class*="bg-white/[0.0"],
+[data-theme="ceramic"] .atelier-adapt [class*="bg-white/5"],
+[data-theme="ceramic"] .atelier-adapt [class*="bg-white/10"],
+[data-theme="ceramic"] .atelier-adapt [class*="bg-white/15"] {
+  background-color: rgba(23, 22, 20, 0.045) !important;
+}
+
+[data-theme="ceramic"] .atelier-adapt [class*="bg-slate-900"],
+[data-theme="ceramic"] .atelier-adapt [class*="bg-slate-950"],
+[data-theme="ceramic"] .atelier-adapt [class*="bg-black/"] {
+  background-color: #E7E3D9 !important;
+}
+
+[data-theme="ceramic"] .atelier-adapt [class*="border-white/"] {
+  border-color: rgba(23, 22, 20, 0.12) !important;
+}
+
+[data-theme="ceramic"] .atelier-adapt [class*="divide-white/"] > * + * {
+  border-color: rgba(23, 22, 20, 0.10) !important;
+}
+
+/* Recharts crisp ceramic ticks & grids */
+[data-theme="ceramic"] .recharts-cartesian-grid line {
+  stroke: rgba(23, 22, 20, 0.09) !important;
+}
+[data-theme="ceramic"] .recharts-cartesian-axis-tick-value {
+  fill: #5E5950 !important;
 }

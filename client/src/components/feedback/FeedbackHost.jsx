@@ -5,10 +5,10 @@ import { CheckCircle2, AlertCircle, AlertTriangle, Info, X } from 'lucide-react'
 import { subscribe, getSnapshot, dismissToast, resolveConfirm } from './feedback';
 
 const TOAST_STYLES = {
-  success: { icon: CheckCircle2, ring: 'border-emerald-400/35', iconColor: 'text-emerald-300', bar: 'bg-emerald-400' },
-  error: { icon: AlertCircle, ring: 'border-rose-400/40', iconColor: 'text-rose-300', bar: 'bg-rose-400' },
-  warning: { icon: AlertTriangle, ring: 'border-amber-400/40', iconColor: 'text-amber-300', bar: 'bg-amber-400' },
-  info: { icon: Info, ring: 'border-sky-400/35', iconColor: 'text-sky-300', bar: 'bg-sky-400' }
+  success: { icon: CheckCircle2, ring: 'border-moss/40', iconColor: 'text-moss', bar: 'bg-moss' },
+  error: { icon: AlertCircle, ring: 'border-signal/45', iconColor: 'text-signal', bar: 'bg-signal' },
+  warning: { icon: AlertTriangle, ring: 'border-ochre/45', iconColor: 'text-ochre', bar: 'bg-ochre' },
+  info: { icon: Info, ring: 'border-cobalt/40', iconColor: 'text-cobalt', bar: 'bg-cobalt' }
 };
 
 function Toast({ toast }) {
@@ -18,17 +18,17 @@ function Toast({ toast }) {
   return (
     <motion.div
       layout
-      initial={{ opacity: 0, y: -16, scale: 0.96 }}
+      initial={{ opacity: 0, y: -14, scale: 0.97 }}
       animate={{ opacity: 1, y: 0, scale: 1 }}
-      exit={{ opacity: 0, y: -12, scale: 0.96, transition: { duration: 0.15 } }}
-      transition={{ type: 'spring', damping: 26, stiffness: 380 }}
+      exit={{ opacity: 0, y: -10, scale: 0.97, transition: { duration: 0.14 } }}
+      transition={{ type: 'spring', damping: 28, stiffness: 400 }}
       role={toast.type === 'error' ? 'alert' : 'status'}
-      className={`pointer-events-auto relative overflow-hidden w-full glass-ios-elevated rounded-2xl border ${style.ring} shadow-ambient pl-4 pr-2 py-3 flex items-start gap-3`}
+      className={`pointer-events-auto relative overflow-hidden w-full atelier-elevated rounded-2xl border ${style.ring} pl-4 pr-2 py-3 flex items-start gap-3`}
     >
       <Icon className={`w-5 h-5 mt-0.5 flex-shrink-0 ${style.iconColor}`} aria-hidden="true" />
       <div className="flex-1 min-w-0">
-        {toast.title && <p className="text-sm font-bold text-white leading-snug">{toast.title}</p>}
-        <p className={`text-[13px] leading-snug ${toast.title ? 'text-slate-300 mt-0.5' : 'text-white font-semibold'}`}>
+        {toast.title && <p className="text-sm font-bold text-ink leading-snug">{toast.title}</p>}
+        <p className={`text-[13px] leading-snug ${toast.title ? 'text-ink-secondary mt-0.5' : 'text-ink font-semibold'}`}>
           {toast.message}
         </p>
       </div>
@@ -39,7 +39,7 @@ function Toast({ toast }) {
             toast.action.onClick?.();
             dismissToast(toast.id);
           }}
-          className="flex-shrink-0 self-center px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-bold text-white border border-white/15 touch-press"
+          className="flex-shrink-0 self-center min-h-[36px] px-3 py-1 rounded-xl bg-recessed hover:bg-plate text-xs font-bold text-ink border border-line-strong touch-press"
         >
           {toast.action.label}
         </button>
@@ -47,14 +47,14 @@ function Toast({ toast }) {
       <button
         type="button"
         onClick={() => dismissToast(toast.id)}
-        className="flex-shrink-0 w-8 h-8 -my-1 rounded-full text-slate-400 hover:text-white hover:bg-white/10 flex items-center justify-center"
+        className="flex-shrink-0 w-9 h-9 -my-1 rounded-xl text-ink-muted hover:text-ink hover:bg-recessed flex items-center justify-center touch-press"
         aria-label="Cerrar notificación"
       >
         <X className="w-4 h-4" />
       </button>
       {toast.duration > 0 && (
         <span
-          className={`absolute bottom-0 left-0 h-[2px] ${style.bar} opacity-60 toast-progress`}
+          className={`absolute bottom-0 left-0 h-[2.5px] ${style.bar} opacity-75 toast-progress`}
           style={{ animationDuration: `${toast.duration}ms` }}
           aria-hidden="true"
         />
@@ -69,7 +69,6 @@ function ConfirmDialog({ confirm }) {
   useEffect(() => {
     if (!confirm) return undefined;
     const previouslyFocused = document.activeElement;
-    // Enfocar el botón principal para poder confirmar con Enter
     const t = setTimeout(() => confirmBtnRef.current?.focus(), 30);
     const onKey = (e) => {
       if (e.key === 'Escape') {
@@ -94,7 +93,7 @@ function ConfirmDialog({ confirm }) {
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             transition={{ duration: 0.15 }}
-            className="absolute inset-0 bg-black/70 backdrop-blur-md"
+            className="absolute inset-0 bg-black/55 backdrop-blur-sm"
             onClick={() => resolveConfirm(false)}
           />
           <motion.div
@@ -102,26 +101,26 @@ function ConfirmDialog({ confirm }) {
             aria-modal="true"
             aria-labelledby="confirm-dialog-title"
             aria-describedby="confirm-dialog-message"
-            initial={{ opacity: 0, y: 24, scale: 0.96 }}
+            initial={{ opacity: 0, y: 20, scale: 0.97 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 24, scale: 0.96 }}
+            exit={{ opacity: 0, y: 20, scale: 0.97 }}
             transition={{ type: 'spring', damping: 28, stiffness: 380 }}
-            className="relative w-full max-w-sm glass-ios-elevated rounded-[28px] border border-white/15 shadow-2xl p-6 mb-[env(safe-area-inset-bottom)]"
+            className="relative w-full max-w-sm atelier-elevated rounded-[24px] p-6 mb-[env(safe-area-inset-bottom)]"
           >
             <div
-              className={`w-12 h-12 rounded-2xl flex items-center justify-center mb-4 border ${
+              className={`w-11 h-11 rounded-2xl flex items-center justify-center mb-4 border ${
                 confirm.danger
-                  ? 'bg-rose-500/15 text-rose-300 border-rose-400/30'
-                  : 'bg-sky-500/15 text-sky-300 border-sky-400/30'
+                  ? 'bg-signal-soft text-signal border-signal/35'
+                  : 'bg-cobalt-soft text-cobalt border-cobalt/35'
               }`}
             >
-              {confirm.danger ? <AlertTriangle className="w-6 h-6" /> : <Info className="w-6 h-6" />}
+              {confirm.danger ? <AlertTriangle className="w-5 h-5" /> : <Info className="w-5 h-5" />}
             </div>
-            <h2 id="confirm-dialog-title" className="text-lg font-bold text-white font-display tracking-tight">
+            <h2 id="confirm-dialog-title" className="font-editorial text-2xl text-ink leading-tight">
               {confirm.title}
             </h2>
             {confirm.message && (
-              <p id="confirm-dialog-message" className="text-sm text-slate-300 mt-1.5 leading-relaxed whitespace-pre-line">
+              <p id="confirm-dialog-message" className="text-sm text-ink-secondary mt-2 leading-relaxed whitespace-pre-line">
                 {confirm.message}
               </p>
             )}
@@ -129,7 +128,7 @@ function ConfirmDialog({ confirm }) {
               <button
                 type="button"
                 onClick={() => resolveConfirm(false)}
-                className="min-h-touch px-4 rounded-2xl bg-white/[0.08] hover:bg-white/[0.14] border border-white/10 text-slate-200 font-semibold text-sm touch-press"
+                className="min-h-touch px-4 rounded-xl bg-recessed hover:bg-plate border border-line-strong text-ink font-semibold text-sm touch-press"
               >
                 {confirm.cancelText}
               </button>
@@ -137,10 +136,10 @@ function ConfirmDialog({ confirm }) {
                 ref={confirmBtnRef}
                 type="button"
                 onClick={() => resolveConfirm(true)}
-                className={`min-h-touch px-4 rounded-2xl font-bold text-sm text-white touch-press ${
+                className={`min-h-touch px-4 rounded-xl font-bold text-sm touch-press ${
                   confirm.danger
-                    ? 'bg-rose-500 hover:bg-rose-600 shadow-glow-rose'
-                    : 'bg-brand-500 hover:bg-brand-600 shadow-glow-brand'
+                    ? 'bg-signal text-[#FAF8F3] hover:opacity-90'
+                    : 'bg-ink text-plate hover:opacity-90'
                 }`}
               >
                 {confirm.confirmText}

@@ -24,10 +24,42 @@ const storage = multer.diskStorage({
   }
 });
 
+const ALLOWED_MIMES = new Set([
+  'application/pdf',
+  'image/jpeg',
+  'image/jpg',
+  'image/png',
+  'image/webp',
+  'image/heic',
+  'image/heif'
+]);
+
+const ALLOWED_EXTS = new Set(['.pdf', '.jpg', '.jpeg', '.png', '.webp', '.heic', '.heif']);
+
 const upload = multer({
   storage,
-  limits: { fileSize: 15 * 1024 * 1024 } // 15MB max
+  limits: { fileSize: 15 * 1024 * 1024 }, // 15MB max
+  fileFilter: (req, file, cb) => {
+    const ext = path.extname(file.originalname || '').toLowerCase();
+    const mime = (file.mimetype || '').toLowerCase();
+    if (ALLOWED_MIMES.has(mime) && ALLOWED_EXTS.has(ext)) {
+      return cb(null, true);
+    }
+    const err = new Error('Formato de archivo no permitido. Solo se aceptan PDF, JPG, PNG, WEBP o HEIC.');
+    err.statusCode = 400;
+    cb(err);
+  }
 });
+
+const handleFileUpload = (req, res, next) => {
+  upload.single('file')(req, res, (err) => {
+    if (!err) return next();
+    if (err.code === 'LIMIT_FILE_SIZE') {
+      return res.status(413).json({ success: false, error: 'El archivo supera el límite máximo de 15 MB.' });
+    }
+    return res.status(err.statusCode || 400).json({ success: false, error: err.message || 'Error al subir archivo.' });
+  });
+};
 
 const router = express.Router();
 
@@ -42,7 +74,7 @@ router.get('/', (req, res) => {
 });
 
 // POST /api/documents - Crear nuevo documento con o sin archivo adjunto
-router.post('/', upload.single('file'), (req, res) => {
+router.post('/', handleFileUpload, (req, res) => {
   try {
     const { title, category, issuer, modelOrPolicy, purchaseDate, warrantyExpiryDate, notes, tags } = req.body;
     
