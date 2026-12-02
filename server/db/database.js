@@ -74,52 +74,82 @@ export const DEFAULT_ACCOUNTS = [
   {
     id: 'acc-sabadell',
     name: 'Banco Sabadell',
-    bank: 'Sabadell',
+    bank: 'Banco Sabadell',
+    owner: 'Irene y Sergio',
     type: 'corriente',
-    tag: 'Nómina & Hipoteca',
-    iban: 'ES91 0081 •••• 4521',
+    tag: 'Nóminas, Hipoteca & Recibos',
+    iban: 'ES03 0081 5131 4500 0191 8593',
     color: '#0084C9',
-    bgGradient: 'from-[#002B49] via-[#004B7A] to-[#0A1A2F]',
-    borderGlow: 'border-sky-400/40',
     icon: 'Landmark',
-    balance: 4250.00,
+    balance: 7114.45,
     isDefault: true,
     cards: [
-      { id: 'card-sab-deb', name: 'Tarjeta Débito Sabadell', last4: '4521', type: 'debito', isApplePay: true }
+      { id: 'card-sab-sergio', name: 'Débito Sabadell Sergio', last4: '7010', owner: 'Sergio', type: 'debito', isApplePay: true },
+      { id: 'card-sab-irene', name: 'Débito Sabadell Irene', last4: '6010', owner: 'Irene', type: 'debito', isApplePay: false }
     ]
   },
   {
-    id: 'acc-revolut',
-    name: 'Revolut',
-    bank: 'Revolut',
-    type: 'dia_a_dia',
-    tag: 'Gastos Día a Día & Apple Pay',
-    iban: 'ES21 1583 •••• 9812',
-    color: '#1969FF',
-    bgGradient: 'from-[#192A56] via-[#1E3799] to-[#0C1427]',
-    borderGlow: 'border-blue-400/40',
-    icon: 'CreditCard',
-    balance: 1120.45,
-    isDefault: false,
-    cards: [
-      { id: 'card-rev-apple', name: 'Apple Pay Revolut', last4: '9812', type: 'virtual', isApplePay: true },
-      { id: 'card-rev-deb', name: 'Tarjeta Metal Revolut', last4: '3341', type: 'debito', isApplePay: false }
-    ]
-  },
-  {
-    id: 'acc-ahorro',
-    name: 'Cuenta Ahorro & Emergencia',
-    bank: 'Trade Republic / Ahorro',
-    type: 'ahorro',
-    tag: 'Fondo Emergencia (3.75% TAE)',
-    iban: 'ES45 0182 •••• 7710',
-    color: '#10B981',
-    bgGradient: 'from-[#064E3B] via-[#047857] to-[#06281E]',
-    borderGlow: 'border-emerald-400/40',
-    icon: 'ShieldCheck',
-    balance: 15400.00,
+    id: 'acc-santander',
+    name: 'Cuenta Online Santander',
+    bank: 'Banco Santander',
+    owner: 'Sergio',
+    type: 'corriente',
+    tag: 'Bizum & Cuenta Diaria Sergio',
+    iban: 'ES52 0049 5886 4929 1001 9058',
+    color: '#EC0000',
+    icon: 'Landmark',
+    balance: 636.37,
     isDefault: false,
     cards: []
+  },
+  {
+    id: 'acc-santander-prepago',
+    name: 'Prepago Joven Santander',
+    bank: 'Banco Santander',
+    owner: 'Sergio',
+    parentAccountId: 'acc-santander',
+    type: 'prepago',
+    tag: 'Apple Pay & Compras Diarias',
+    iban: '5464 •••• •••• 7520',
+    color: '#EA580C',
+    icon: 'CreditCard',
+    balance: 34.32,
+    isDefault: false,
+    cards: [
+      { id: 'card-san-prepago', name: 'Prepago Joven Santander', last4: '7520', owner: 'Sergio', type: 'prepago', isApplePay: true }
+    ]
+  },
+  {
+    id: 'acc-upone',
+    name: 'UpOne Cheque Comida',
+    bank: 'UpOne · Telefónica',
+    owner: 'Sergio',
+    type: 'cheque_comida',
+    tag: 'Cheque Comida Telefónica',
+    iban: 'Tarjeta Comida Empresa',
+    color: '#1B6B4B',
+    icon: 'Utensils',
+    balance: 0,
+    isDefault: false,
+    cards: [
+      { id: 'card-upone-sergio', name: 'UpOne Cheque Comida', last4: 'UpOne', owner: 'Sergio', type: 'comida', isApplePay: true }
+    ]
+  },
+  {
+    id: 'acc-bankinter-irene',
+    name: 'Bankinter Irene',
+    bank: 'Bankinter',
+    owner: 'Irene',
+    type: 'corriente',
+    tag: 'Cuenta & Tarjeta Monedero',
+    iban: 'Pendiente extracto',
+    color: '#D97706',
+    icon: 'Wallet',
+    balance: 0,
+    isDefault: false,
+    cards: [
+      { id: 'card-bk-monedero', name: 'Tarjeta Monedero Bankinter', last4: 'Monedero', owner: 'Irene', type: 'prepago', isApplePay: false }
+    ]
   }
 ];
 
@@ -244,7 +274,7 @@ class Database {
         }
         if (loan.bank) {
           linkedTx.bank = loan.bank;
-          linkedTx.accountId = loan.accountId || (loan.bank.toLowerCase().includes('sabadell') ? 'acc-sabadell' : 'acc-revolut');
+          linkedTx.accountId = loan.accountId || this._resolveAccountForTransaction({ bank: loan.bank }).accountId;
         }
         if (loan.dayOfMonth !== undefined && Number(loan.dayOfMonth) > 0) {
           linkedTx.dayOfMonth = Number(loan.dayOfMonth);
@@ -404,6 +434,14 @@ class Database {
         const monthKey = `${parts[0]}-${parts[1]}`;
 
         if (!existing) {
+          const resolved = this._resolveAccountForTransaction({
+            accountId: row.account_id,
+            cardId: row.card_id,
+            cardName: row.card_name,
+            paymentMethod: row.metodo_pago,
+            notes: row.notas,
+            title: row.titulo
+          });
           const newTx = {
             id: row.id,
             title: row.titulo,
@@ -420,10 +458,27 @@ class Database {
             notes: row.notas || (row.origen === 'atajos_apple' ? '[Atajo Apple]' : ''),
             source: row.origen || 'atajos_apple',
             paymentMethod: row.metodo_pago || 'Tarjeta',
+            accountId: resolved.accountId,
+            bank: resolved.bankName,
+            cardId: resolved.cardId || row.card_id || null,
+            cardName: resolved.cardName || row.card_name || null,
             createdAt: row.creado_en || new Date().toISOString()
           };
           this.data.finance.transactions.push(newTx);
           changed = true;
+        } else {
+          if (row.account_id && !existing.accountId) {
+            existing.accountId = row.account_id;
+            changed = true;
+          }
+          if (row.card_id && !existing.cardId) {
+            existing.cardId = row.card_id;
+            changed = true;
+          }
+          if (row.card_name && !existing.cardName) {
+            existing.cardName = row.card_name;
+            changed = true;
+          }
         }
 
         // Asegurar que figura como pagado en payments
@@ -468,7 +523,12 @@ class Database {
       origen,
       source,
       pagado,
-      paid
+      paid,
+      accountId,
+      cuenta,
+      cardId,
+      cardName,
+      tarjeta
     } = payload;
 
     const cleanTitle = (titulo || title || concepto || 'Gasto puntual').trim();
@@ -494,6 +554,15 @@ class Database {
     const cleanOrigin = (origen || source || 'atajos_apple').trim();
     const isPaid = pagado !== undefined ? Boolean(pagado) : (paid !== undefined ? Boolean(paid) : true);
 
+    const resolvedAcc = this._resolveAccountForTransaction({
+      accountId: accountId || cuenta,
+      cardId,
+      cardName: cardName || tarjeta,
+      paymentMethod: `${cleanMethod} ${cuenta || ''} ${tarjeta || ''}`.trim(),
+      notes: cleanNotes,
+      title: cleanTitle
+    });
+
     const id = `gasto-apple-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`;
     const parts = cleanDate.split('-');
     const day = parseInt(parts[2], 10) || 1;
@@ -511,7 +580,10 @@ class Database {
           fecha: cleanDate,
           metodo_pago: cleanMethod,
           notas: cleanNotes,
-          origen: cleanOrigin
+          origen: cleanOrigin,
+          account_id: resolvedAcc.accountId,
+          card_id: resolvedAcc.cardId,
+          card_name: resolvedAcc.cardName
         });
       } catch (err) {
         console.error('[addPunctualExpenseShortcut PG Error]', err);
@@ -523,17 +595,8 @@ class Database {
     if (!Array.isArray(this.data.finance.transactions)) this.data.finance.transactions = [];
     if (!this.data.finance.payments) this.data.finance.payments = {};
 
-    // Determinar cuenta bancaria según método de pago (Revolut/Apple Pay vs Sabadell)
-    let targetAccId = 'acc-revolut';
-    const methodLower = cleanMethod.toLowerCase();
-    if (methodLower.includes('sabadell') || cleanNotes.toLowerCase().includes('sabadell')) {
-      targetAccId = 'acc-sabadell';
-    } else if (methodLower.includes('ahorro')) {
-      targetAccId = 'acc-ahorro';
-    }
-
     const accounts = this.getBankAccounts();
-    const targetAcc = accounts.find(a => a.id === targetAccId) || accounts[0];
+    const targetAcc = accounts.find(a => a.id === resolvedAcc.accountId) || accounts[0];
 
     const newTx = {
       id,
@@ -551,8 +614,10 @@ class Database {
       notes: cleanNotes ? `[Atajo Apple] ${cleanNotes}` : '[Atajo Apple]',
       source: cleanOrigin,
       paymentMethod: cleanMethod,
-      accountId: targetAcc ? targetAcc.id : targetAccId,
-      bank: targetAcc ? targetAcc.name : 'Revolut',
+      accountId: targetAcc ? targetAcc.id : resolvedAcc.accountId,
+      bank: targetAcc ? targetAcc.name : resolvedAcc.bankName,
+      cardId: resolvedAcc.cardId || null,
+      cardName: resolvedAcc.cardName || cleanMethod,
       createdAt: new Date().toISOString()
     };
 
@@ -569,7 +634,7 @@ class Database {
       };
 
       if (targetAcc) {
-        targetAcc.balance = Math.round((targetAcc.balance - cleanAmount) * 100) / 100;
+        targetAcc.balance = Math.round((Number(targetAcc.balance || 0) - cleanAmount) * 100) / 100;
       }
     }
 
@@ -583,31 +648,60 @@ class Database {
       categoria: cleanCategory,
       fecha: cleanDate,
       metodo_pago: cleanMethod,
+      accountId: newTx.accountId,
+      cardId: newTx.cardId,
+      cardName: newTx.cardName,
       pagado: isPaid,
-      message: `Gasto de ${cleanAmount.toFixed(2)}€ ('${cleanTitle}') registrado correctamente en Neon PostgreSQL.`,
-      speechFeedback: `Gasto de ${cleanAmount.toFixed(2)} euros por ${cleanTitle} añadido a Domótica.`
+      message: `Gasto de ${cleanAmount.toFixed(2)}€ ('${cleanTitle}') registrado correctamente en ${targetAcc?.name || 'Neon PostgreSQL'}.`,
+      speechFeedback: `Gasto de ${cleanAmount.toFixed(2)} euros por ${cleanTitle} añadido a ${targetAcc?.name || 'Domótica'}.`
     };
   }
 
   async getPunctualExpensesFromPg(limit = 100) {
     if (pgService.isConnected) {
       await this.syncPunctualExpensesFromPg();
-      return await pgService.getPunctualExpenses(limit);
+      const rows = await pgService.getPunctualExpenses(limit);
+      const txMap = new Map((this.data?.finance?.transactions || []).map(t => [t.id, t]));
+      return rows.map(r => {
+        const tx = txMap.get(r.id);
+        const resolved = this._resolveAccountForTransaction({
+          accountId: r.account_id || tx?.accountId,
+          cardId: r.card_id || tx?.cardId,
+          cardName: r.card_name || tx?.cardName,
+          paymentMethod: r.metodo_pago || tx?.paymentMethod,
+          notes: r.notas || tx?.notes,
+          title: r.titulo || tx?.title
+        });
+        return {
+          ...r,
+          accountId: resolved.accountId,
+          bankName: resolved.bankName,
+          cardId: resolved.cardId || r.card_id || tx?.cardId || null,
+          cardName: resolved.cardName || r.card_name || tx?.cardName || null
+        };
+      });
     }
     // Fallback local
     return (this.data?.finance?.transactions || [])
       .filter(t => t.frequency === 'puntual' || t.source === 'atajos_apple')
-      .map(t => ({
-        id: t.id,
-        titulo: t.title,
-        importe: t.amount,
-        categoria: t.category,
-        fecha: t.startDate,
-        metodo_pago: t.paymentMethod || 'Tarjeta',
-        notas: t.notes,
-        origen: t.source || 'manual',
-        creado_en: t.createdAt
-      }));
+      .map(t => {
+        const resolved = this._resolveAccountForTransaction(t);
+        return {
+          id: t.id,
+          titulo: t.title,
+          importe: t.amount,
+          categoria: t.category,
+          fecha: t.startDate,
+          metodo_pago: t.paymentMethod || 'Tarjeta',
+          notas: t.notes,
+          origen: t.source || 'manual',
+          accountId: resolved.accountId,
+          bankName: resolved.bankName,
+          cardId: resolved.cardId || t.cardId || null,
+          cardName: resolved.cardName || t.cardName || null,
+          creado_en: t.createdAt
+        };
+      });
   }
 
   async updatePunctualExpense(id, updates = {}) {
@@ -618,6 +712,19 @@ class Database {
     const cleanDate = updates.fecha || updates.date;
     const cleanMethod = updates.metodo_pago || updates.paymentMethod;
     const cleanNotes = updates.notas !== undefined ? updates.notas : updates.notes;
+    const cleanAccountId = updates.accountId !== undefined ? updates.accountId : updates.account_id;
+    const cleanCardId = updates.cardId !== undefined ? updates.cardId : updates.card_id;
+    const cleanCardName = updates.cardName !== undefined ? updates.cardName : updates.card_name;
+
+    let resolvedAcc = null;
+    if (cleanAccountId !== undefined || cleanCardId !== undefined || cleanCardName !== undefined) {
+      resolvedAcc = this._resolveAccountForTransaction({
+        accountId: cleanAccountId,
+        cardId: cleanCardId,
+        cardName: cleanCardName,
+        paymentMethod: cleanMethod
+      });
+    }
 
     // 1. Actualizar en PostgreSQL si está conectado
     let pgUpdated = null;
@@ -629,7 +736,10 @@ class Database {
           categoria: cleanCategory || undefined,
           fecha: cleanDate || undefined,
           metodo_pago: cleanMethod || undefined,
-          notas: cleanNotes !== undefined ? cleanNotes : undefined
+          notas: cleanNotes !== undefined ? cleanNotes : undefined,
+          account_id: resolvedAcc ? resolvedAcc.accountId : (cleanAccountId || undefined),
+          card_id: resolvedAcc ? resolvedAcc.cardId : (cleanCardId || undefined),
+          card_name: resolvedAcc ? resolvedAcc.cardName : (cleanCardName || undefined)
         });
       } catch (err) {
         console.error('[Database updatePunctualExpense PG Error]', err);
@@ -651,6 +761,14 @@ class Database {
       if (cleanCategory) tx.category = cleanCategory;
       if (cleanMethod) tx.paymentMethod = cleanMethod;
       if (cleanNotes !== undefined) tx.notes = cleanNotes;
+      if (resolvedAcc) {
+        tx.accountId = resolvedAcc.accountId;
+        tx.bank = resolvedAcc.bankName;
+        tx.cardId = resolvedAcc.cardId || cleanCardId || null;
+        tx.cardName = resolvedAcc.cardName || cleanCardName || null;
+      } else if (cleanAccountId) {
+        tx.accountId = cleanAccountId;
+      }
       if (cleanDate) {
         tx.startDate = cleanDate;
         tx.endDate = cleanDate;
@@ -1212,6 +1330,8 @@ class Database {
       }
     }
 
+    const resolvedAcc = this._resolveAccountForTransaction(tx);
+
     const newTx = {
       id: `fin-${Date.now()}`,
       title: tx.title,
@@ -1227,9 +1347,11 @@ class Database {
       isIndefinite: tx.isIndefinite !== false,
       yearlyIncreasePct: tx.yearlyIncreasePct ? Number(tx.yearlyIncreasePct) : 0,
       loanId: tx.loanId || null,
-      accountId: tx.accountId || null,
-      bank: tx.bank || null,
-      paymentMethod: tx.paymentMethod || null,
+      accountId: resolvedAcc.accountId,
+      bank: tx.bank || resolvedAcc.bankName,
+      cardId: tx.cardId || resolvedAcc.cardId || null,
+      cardName: tx.cardName || resolvedAcc.cardName || null,
+      paymentMethod: tx.paymentMethod || resolvedAcc.cardName || null,
       activeMonths: Array.isArray(tx.activeMonths) ? tx.activeMonths.map(Number).filter(n => n >= 1 && n <= 12) : null,
       rateSteps: Array.isArray(tx.rateSteps) ? tx.rateSteps : [],
       extraPays: Array.isArray(tx.extraPays) ? tx.extraPays : [],
@@ -1318,8 +1440,36 @@ class Database {
       if (updates.frequency !== undefined) tx.frequency = updates.frequency;
       if (updates.notes !== undefined) tx.notes = updates.notes;
       if (updates.loanId !== undefined) tx.loanId = updates.loanId || null;
+      if (updates.accountId !== undefined || updates.cardId !== undefined || updates.cardName !== undefined) {
+        const resolved = this._resolveAccountForTransaction({
+          ...tx,
+          ...updates
+        });
+        tx.accountId = resolved.accountId;
+        tx.bank = updates.bank || resolved.bankName;
+        tx.cardId = updates.cardId !== undefined ? (updates.cardId || null) : (resolved.cardId || null);
+        tx.cardName = updates.cardName !== undefined ? (updates.cardName || null) : (resolved.cardName || null);
+        if (updates.paymentMethod === undefined && tx.cardName) {
+          tx.paymentMethod = tx.cardName;
+        }
+      }
 
       Object.assign(tx, updates);
+
+      // Si es gasto puntual también presente en gastos_puntuales, mantener sincronizado Postgres
+      if (pgService.isConnected && String(tx.id).startsWith('gasto-')) {
+        pgService.updatePunctualExpense(tx.id, {
+          titulo: tx.title,
+          importe: tx.amount,
+          categoria: tx.category,
+          fecha: tx.startDate && tx.startDate.length >= 10 ? tx.startDate.slice(0, 10) : undefined,
+          metodo_pago: tx.paymentMethod,
+          notas: tx.notes,
+          account_id: tx.accountId || null,
+          card_id: tx.cardId || null,
+          card_name: tx.cardName || null
+        }).catch(() => {});
+      }
 
       // Sincronización bidireccional con el préstamo asociado
       if (tx.loanId) {
@@ -1353,6 +1503,111 @@ class Database {
     }
 
     return null;
+  }
+
+  _resolveAccountForTransaction(tx = {}) {
+    const accounts = this.getBankAccounts();
+    const defaultAcc = accounts.find((a) => a.isDefault) || accounts[0] || DEFAULT_ACCOUNTS[0];
+
+    const findCardInAccount = (acc, cardId, cardName) => {
+      const cards = Array.isArray(acc?.cards) ? acc.cards : [];
+      if (cardId) {
+        const byId = cards.find((c) => c.id === cardId);
+        if (byId) return byId;
+      }
+      if (cardName) {
+        const needle = String(cardName).toLowerCase();
+        const byName = cards.find((c) =>
+          (c.name && needle.includes(c.name.toLowerCase())) ||
+          (c.last4 && needle.includes(String(c.last4).toLowerCase()))
+        );
+        if (byName) return byName;
+      }
+      return null;
+    };
+
+    // 1. Coincidencia directa por accountId existente en cuentas activas
+    if (tx.accountId) {
+      const directAcc = accounts.find((a) => a.id === tx.accountId);
+      if (directAcc) {
+        const card = findCardInAccount(directAcc, tx.cardId, tx.cardName || tx.paymentMethod);
+        return {
+          accountId: directAcc.id,
+          bankName: directAcc.name,
+          accountColor: directAcc.color || '#0084C9',
+          cardId: card?.id || tx.cardId || null,
+          cardName: card ? `${card.name}${card.last4 && card.last4 !== 'UpOne' && card.last4 !== 'Monedero' ? ` ··${card.last4}` : ''}` : (tx.cardName || tx.paymentMethod || directAcc.name)
+        };
+      }
+    }
+
+    // 2. Coincidencia por cardId en cualquier cuenta
+    if (tx.cardId) {
+      for (const acc of accounts) {
+        const card = findCardInAccount(acc, tx.cardId, null);
+        if (card) {
+          return {
+            accountId: acc.id,
+            bankName: acc.name,
+            accountColor: acc.color || '#0084C9',
+            cardId: card.id,
+            cardName: `${card.name}${card.last4 && card.last4 !== 'UpOne' && card.last4 !== 'Monedero' ? ` ··${card.last4}` : ''}`
+          };
+        }
+      }
+    }
+
+    // 3. Detección inteligente por texto (tarjeta, banco, comercio o notas)
+    const haystack = [tx.bank, tx.cardName, tx.paymentMethod, tx.notes, tx.title, tx.category]
+      .filter(Boolean)
+      .join(' ')
+      .toLowerCase();
+
+    const pickById = (accId, preferredCardId = null, fallbackLabel = null) => {
+      const found = accounts.find((a) => a.id === accId);
+      if (!found) return null;
+      const card = findCardInAccount(found, preferredCardId, haystack) || (Array.isArray(found.cards) && found.cards.length === 1 ? found.cards[0] : null);
+      return {
+        accountId: found.id,
+        bankName: found.name,
+        accountColor: found.color || '#0084C9',
+        cardId: card?.id || tx.cardId || null,
+        cardName: card ? `${card.name}${card.last4 && card.last4 !== 'UpOne' && card.last4 !== 'Monedero' ? ` ··${card.last4}` : ''}` : (fallbackLabel || tx.paymentMethod || found.name)
+      };
+    };
+
+    if (haystack.includes('upone') || haystack.includes('cheque comida') || haystack.includes('eurest') || haystack.includes('telefonica cafeteria')) {
+      const r = pickById('acc-upone', 'card-upone-sergio', 'UpOne Cheque Comida');
+      if (r) return r;
+    }
+    if (haystack.includes('7520') || haystack.includes('prepago')) {
+      const r = pickById('acc-santander-prepago', 'card-san-prepago', 'Prepago Joven ··7520');
+      if (r) return r;
+    }
+    if (haystack.includes('santander') || haystack.includes('bizum')) {
+      const r = pickById('acc-santander', null, 'Cuenta Online Santander');
+      if (r) return r;
+    }
+    if (haystack.includes('bankinter') || haystack.includes('monedero')) {
+      const r = pickById('acc-bankinter-irene', 'card-bk-monedero', 'Bankinter Irene');
+      if (r) return r;
+    }
+    if (haystack.includes('6010')) {
+      const r = pickById('acc-sabadell', 'card-sab-irene', 'Débito Sabadell Irene ··6010');
+      if (r) return r;
+    }
+    if (haystack.includes('7010')) {
+      const r = pickById('acc-sabadell', 'card-sab-sergio', 'Débito Sabadell Sergio ··7010');
+      if (r) return r;
+    }
+
+    return {
+      accountId: defaultAcc.id,
+      bankName: defaultAcc.name,
+      accountColor: defaultAcc.color || '#0084C9',
+      cardId: null,
+      cardName: tx.paymentMethod || (tx.type === 'ingreso' ? 'Transferencia Nómina' : 'Recibo Domiciliado')
+    };
   }
 
   _resolveExtraPay(compositeId) {
@@ -1572,17 +1827,8 @@ class Database {
 
       if (tx) {
         const accounts = this.getBankAccounts();
-        let accId = tx.accountId;
-        if (!accId) {
-          if (tx.loanId || tx.category === 'Vivienda' || (tx.title && tx.title.toLowerCase().includes('hipoteca')) || tx.type === 'ingreso') {
-            accId = 'acc-sabadell';
-          } else if (tx.paymentMethod?.toLowerCase().includes('revolut') || tx.paymentMethod?.toLowerCase().includes('apple')) {
-            accId = 'acc-revolut';
-          } else {
-            accId = 'acc-sabadell';
-          }
-        }
-        const acc = accounts.find(a => a.id === accId) || accounts[0];
+        const resolved = this._resolveAccountForTransaction(tx);
+        const acc = accounts.find(a => a.id === resolved.accountId) || accounts[0];
         if (acc) {
           const override = (this.data.finance.overrides || []).find(o => o.transactionId === txId && o.month === month);
           const step = this._getEffectiveRateStep(tx, month);
@@ -1765,37 +2011,15 @@ class Database {
         }
 
         // Resolución de cuenta bancaria y tarjeta pagadora
-        let itemAccountId = tx.accountId;
-        let itemBankName = tx.bank;
-        let itemCardName = tx.paymentMethod;
-
-        if (!itemAccountId) {
-          if (isMortgage || tx.category === 'Vivienda' || (tx.title && tx.title.toLowerCase().includes('hipoteca'))) {
-            itemAccountId = 'acc-sabadell';
-            itemBankName = 'Banco Sabadell';
-            itemCardName = 'Cuenta Nómina (Domiciliado)';
-          } else if (tx.type === 'ingreso' && (tx.category === 'Nóminas' || tx.title.toLowerCase().includes('nómina') || tx.title.toLowerCase().includes('nomina'))) {
-            itemAccountId = 'acc-sabadell';
-            itemBankName = 'Banco Sabadell';
-            itemCardName = 'Transferencia Nómina';
-          } else if (tx.paymentMethod && (tx.paymentMethod.toLowerCase().includes('revolut') || tx.paymentMethod.toLowerCase().includes('apple'))) {
-            itemAccountId = 'acc-revolut';
-            itemBankName = 'Revolut';
-            itemCardName = tx.paymentMethod || 'Apple Pay Revolut';
-          } else if (tx.paymentMethod && tx.paymentMethod.toLowerCase().includes('sabadell')) {
-            itemAccountId = 'acc-sabadell';
-            itemBankName = 'Banco Sabadell';
-            itemCardName = tx.paymentMethod;
-          } else if (tx.category === 'Alimentación' || tx.category === 'Restaurantes & Bares' || tx.category === 'Ocio') {
-            itemAccountId = 'acc-revolut';
-            itemBankName = 'Revolut';
-            itemCardName = 'Apple Pay Revolut';
-          } else {
-            itemAccountId = 'acc-sabadell';
-            itemBankName = 'Banco Sabadell';
-            itemCardName = 'Recibo Domiciliado';
-          }
-        }
+        const resolvedAcc = this._resolveAccountForTransaction({
+          ...tx,
+          title: displayTitle
+        });
+        const itemAccountId = resolvedAcc.accountId;
+        const itemBankName = resolvedAcc.bankName;
+        const itemAccountColor = resolvedAcc.accountColor;
+        const itemCardId = resolvedAcc.cardId;
+        const itemCardName = resolvedAcc.cardName;
 
         const categories = this.data.finance.categories || [];
         const catName = override ? override.category : tx.category;
@@ -1824,7 +2048,10 @@ class Database {
           loanId: tx.loanId || null,
           accountId: itemAccountId,
           bankName: itemBankName,
+          accountColor: itemAccountColor,
+          cardId: itemCardId,
           cardName: itemCardName,
+          paymentMethod: tx.paymentMethod || itemCardName,
           isMortgage,
           isInterestOnlyFirstPayment: isInterestOnly,
           isLastBusinessDay: isMortgage,
@@ -2002,16 +2229,35 @@ class Database {
       }
     });
 
-    // Desglose y saldos reales de cuentas bancarias
+    // Desglose y saldos reales de cuentas bancarias y tarjetas asociadas
     const bankAccounts = this.getBankAccounts();
+    const defaultAccId = bankAccounts.find(a => a.isDefault)?.id || bankAccounts[0]?.id || 'acc-sabadell';
     const accountsSummary = bankAccounts.map(acc => {
-      const accItems = items.filter(i => (i.accountId === acc.id) || (!i.accountId && acc.id === 'acc-sabadell'));
+      const accItems = items.filter(i => (i.accountId === acc.id) || (!i.accountId && acc.id === defaultAccId));
       const accIncome = round2(accItems.filter(i => i.type === 'ingreso').reduce((sum, i) => sum + (Number(i.amount) || 0), 0));
       const accExpenses = round2(accItems.filter(i => i.type === 'gasto').reduce((sum, i) => sum + (Number(i.amount) || 0), 0));
       const accPaidExpenses = round2(accItems.filter(i => i.type === 'gasto' && i.paid).reduce((sum, i) => sum + (Number(i.amount) || 0), 0));
       const accPendingExpenses = round2(accItems.filter(i => i.type === 'gasto' && !i.paid).reduce((sum, i) => sum + (Number(i.amount) || 0), 0));
       const accPaidIncome = round2(accItems.filter(i => i.type === 'ingreso' && i.paid).reduce((sum, i) => sum + (Number(i.amount) || 0), 0));
       const accPendingIncome = round2(accItems.filter(i => i.type === 'ingreso' && !i.paid).reduce((sum, i) => sum + (Number(i.amount) || 0), 0));
+
+      const cards = Array.isArray(acc.cards) ? acc.cards : [];
+      const cardBreakdown = cards.map((card) => {
+        const cardItems = accItems.filter((i) => i.type === 'gasto' && i.cardId === card.id);
+        return {
+          cardId: card.id,
+          name: card.name,
+          last4: card.last4,
+          owner: card.owner || acc.owner || '',
+          spent: round2(cardItems.reduce((s, i) => s + (Number(i.amount) || 0), 0)),
+          count: cardItems.length
+        };
+      });
+      const directDebitSpent = round2(
+        accItems
+          .filter((i) => i.type === 'gasto' && !i.cardId)
+          .reduce((s, i) => s + (Number(i.amount) || 0), 0)
+      );
 
       const liveBalance = round2(acc.balance || 0);
       // Previsión de saldo a fin de mes sumando ingresos pendientes y descontando recibos pendientes
@@ -2026,9 +2272,15 @@ class Database {
         monthPaidIncome: accPaidIncome,
         monthPendingIncome: accPendingIncome,
         projectedBalance,
+        cardBreakdown,
+        directDebitSpent,
         itemsCount: accItems.length
       };
     });
+
+    const monthTransfers = (this.data.finance?.transfers || [])
+      .filter((t) => (t.date || '').startsWith(monthKey))
+      .sort((a, b) => (b.date || '').localeCompare(a.date || ''));
 
     const totalCashBalance = round2(bankAccounts.reduce((sum, a) => sum + (Number(a.balance) || 0), 0));
     const totalProjectedCash = round2(accountsSummary.reduce((sum, a) => sum + (Number(a.projectedBalance) || 0), 0));
@@ -2077,6 +2329,7 @@ class Database {
       everydayExpensesTotal,
       allCategories: categories,
       accountsSummary,
+      monthTransfers,
       totalCashBalance,
       totalProjectedCash
     };
@@ -2100,18 +2353,22 @@ class Database {
     const newAcc = {
       id: accountData.id || `acc-${Date.now()}-${Math.random().toString(36).substring(2, 5)}`,
       name: (accountData.name || 'Nueva Cuenta').trim(),
-      bank: (accountData.bank || 'Banco').trim(),
+      bank: (accountData.bank || accountData.name || 'Banco').trim(),
+      owner: (accountData.owner || '').trim(),
       type: accountData.type || 'corriente',
-      tag: accountData.tag || '',
+      tag: (accountData.tag || '').trim(),
       iban: (accountData.iban || '').trim(),
-      color: accountData.color || '#3b82f6',
-      bgGradient: accountData.bgGradient || 'from-slate-800 to-slate-900',
-      borderGlow: accountData.borderGlow || 'border-blue-400/40',
+      parentAccountId: accountData.parentAccountId || null,
+      notes: (accountData.notes || '').trim(),
+      color: accountData.color || '#0084C9',
       icon: accountData.icon || 'CreditCard',
       balance: parseEuroAmount(accountData.balance, 0),
       isDefault: Boolean(accountData.isDefault),
       cards: Array.isArray(accountData.cards) ? accountData.cards : []
     };
+    if (newAcc.isDefault) {
+      this.data.finance.accounts.forEach(a => { a.isDefault = false; });
+    }
     this.data.finance.accounts.push(newAcc);
     this.save();
     return newAcc;
@@ -2121,17 +2378,27 @@ class Database {
     const accounts = this.getBankAccounts();
     const acc = accounts.find(a => a.id === id);
     if (!acc) throw new Error(`Cuenta bancaria ${id} no encontrada`);
-    if (updates.name !== undefined) acc.name = updates.name.trim();
-    if (updates.bank !== undefined) acc.bank = updates.bank.trim();
+    if (updates.name !== undefined) acc.name = String(updates.name).trim();
+    if (updates.bank !== undefined) acc.bank = String(updates.bank).trim();
+    if (updates.owner !== undefined) acc.owner = String(updates.owner).trim();
     if (updates.type !== undefined) acc.type = updates.type;
-    if (updates.tag !== undefined) acc.tag = updates.tag;
-    if (updates.iban !== undefined) acc.iban = updates.iban.trim();
+    if (updates.tag !== undefined) acc.tag = String(updates.tag).trim();
+    if (updates.iban !== undefined) acc.iban = String(updates.iban).trim();
+    if (updates.parentAccountId !== undefined) acc.parentAccountId = updates.parentAccountId || null;
+    if (updates.notes !== undefined) acc.notes = String(updates.notes).trim();
     if (updates.color !== undefined) acc.color = updates.color;
-    if (updates.bgGradient !== undefined) acc.bgGradient = updates.bgGradient;
-    if (updates.borderGlow !== undefined) acc.borderGlow = updates.borderGlow;
     if (updates.icon !== undefined) acc.icon = updates.icon;
     if (updates.balance !== undefined) acc.balance = parseEuroAmount(updates.balance, acc.balance);
-    if (updates.cards !== undefined && Array.isArray(updates.cards)) acc.cards = updates.cards;
+    if (updates.cards !== undefined && Array.isArray(updates.cards)) {
+      acc.cards = updates.cards.map((c, idx) => ({
+        id: c.id || `card-${id}-${Date.now()}-${idx}`,
+        name: String(c.name || 'Tarjeta').trim(),
+        last4: String(c.last4 || '').trim(),
+        owner: String(c.owner || acc.owner || '').trim(),
+        type: c.type || 'debito',
+        isApplePay: Boolean(c.isApplePay)
+      }));
+    }
     if (updates.isDefault !== undefined) {
       if (updates.isDefault) {
         accounts.forEach(a => { a.isDefault = (a.id === id); });
@@ -2143,14 +2410,73 @@ class Database {
     return acc;
   }
 
+  adjustBankAccountBalance(id, { delta, balance, reason } = {}) {
+    const accounts = this.getBankAccounts();
+    const acc = accounts.find(a => a.id === id);
+    if (!acc) throw new Error(`Cuenta bancaria ${id} no encontrada`);
+    const prevBalance = Number(acc.balance || 0);
+    let nextBalance = prevBalance;
+
+    if (delta !== undefined && delta !== null && delta !== '') {
+      const cleanDelta = parseEuroAmount(delta, 0);
+      nextBalance = Math.round((prevBalance + cleanDelta) * 100) / 100;
+    } else if (balance !== undefined && balance !== null && balance !== '') {
+      nextBalance = parseEuroAmount(balance, prevBalance);
+    }
+
+    acc.balance = nextBalance;
+    if (!Array.isArray(this.data.finance.accountAdjustments)) {
+      this.data.finance.accountAdjustments = [];
+    }
+    this.data.finance.accountAdjustments.unshift({
+      id: `adj-${Date.now()}`,
+      accountId: id,
+      accountName: acc.name,
+      prevBalance,
+      newBalance: nextBalance,
+      delta: Math.round((nextBalance - prevBalance) * 100) / 100,
+      reason: (reason || 'Ajuste manual').trim(),
+      date: getLocalISODate(),
+      createdAt: new Date().toISOString()
+    });
+    if (this.data.finance.accountAdjustments.length > 100) {
+      this.data.finance.accountAdjustments = this.data.finance.accountAdjustments.slice(0, 100);
+    }
+    this.save();
+    return acc;
+  }
+
   deleteBankAccount(id) {
     if (!this.data.finance?.accounts) return { success: true };
+    if (this.data.finance.accounts.length <= 1) {
+      throw new Error('Debe quedar al menos una cuenta bancaria activa.');
+    }
     this.data.finance.accounts = this.data.finance.accounts.filter(a => a.id !== id);
+    const fallback = this.data.finance.accounts.find(a => a.isDefault) || this.data.finance.accounts[0];
+    if (fallback && !this.data.finance.accounts.some(a => a.isDefault)) {
+      fallback.isDefault = true;
+    }
+    if (fallback) {
+      (this.data.finance.transactions || []).forEach(t => {
+        if (t.accountId === id) {
+          t.accountId = fallback.id;
+          t.bank = fallback.name;
+          t.cardId = null;
+        }
+      });
+    }
     this.save();
     return { success: true, id };
   }
 
-  transferBetweenAccounts({ fromAccountId, toAccountId, amount, concept }) {
+  getAccountTransfers(limit = 50) {
+    const list = Array.isArray(this.data.finance?.transfers) ? this.data.finance.transfers : [];
+    return [...list]
+      .sort((a, b) => (b.date || '').localeCompare(a.date || '') || (b.createdAt || '').localeCompare(a.createdAt || ''))
+      .slice(0, limit);
+  }
+
+  transferBetweenAccounts({ fromAccountId, toAccountId, amount, concept, date }) {
     const numAmount = parseEuroAmount(amount, 0);
     if (numAmount <= 0) throw new Error('El importe a transferir debe ser mayor a 0');
     if (fromAccountId === toAccountId) throw new Error('La cuenta de origen y destino no pueden ser la misma');
@@ -2165,11 +2491,28 @@ class Database {
     fromAcc.balance = Math.round((Number(fromAcc.balance || 0) - numAmount) * 100) / 100;
     toAcc.balance = Math.round((Number(toAcc.balance || 0) + numAmount) * 100) / 100;
 
+    if (!Array.isArray(this.data.finance.transfers)) {
+      this.data.finance.transfers = [];
+    }
+    const transferRecord = {
+      id: `trf-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
+      date: (date || getLocalISODate()).slice(0, 10),
+      fromAccountId: fromAcc.id,
+      fromName: fromAcc.name,
+      toAccountId: toAcc.id,
+      toName: toAcc.name,
+      amount: numAmount,
+      concept: (concept || 'Traspaso entre cuentas').trim(),
+      createdAt: new Date().toISOString()
+    };
+    this.data.finance.transfers.unshift(transferRecord);
+
     this.save();
     return {
       success: true,
+      transfer: transferRecord,
       amount: numAmount,
-      concept: concept || 'Traspaso entre cuentas',
+      concept: transferRecord.concept,
       from: { id: fromAcc.id, name: fromAcc.name, balance: fromAcc.balance },
       to: { id: toAcc.id, name: toAcc.name, balance: toAcc.balance }
     };

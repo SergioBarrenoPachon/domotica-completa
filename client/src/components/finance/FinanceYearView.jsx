@@ -1,42 +1,31 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { 
-  ChevronLeft, 
-  ChevronRight, 
-  Calendar as CalendarIcon, 
-  TrendingUp, 
-  TrendingDown, 
-  Wallet, 
-  Sparkles, 
-  Briefcase, 
-  ShieldCheck, 
-  ArrowRight, 
-  CheckCircle2,
-  Clock,
-  BarChart3,
-  LineChart as LineChartIcon,
-  Percent,
+import {
+  ChevronLeft,
+  ChevronRight,
+  Calendar as CalendarIcon,
+  TrendingUp,
+  TrendingDown,
+  Wallet,
+  Sparkles,
+  ArrowRight,
   Layers,
-  ArrowUpRight,
-  ArrowDownRight,
-  Target,
-  SlidersHorizontal
+  Clock
 } from 'lucide-react';
-import { motion } from 'framer-motion';
 import {
   ResponsiveContainer,
   AreaChart,
   Area,
   BarChart,
   Bar,
-  LineChart,
   Line,
   XAxis,
   YAxis,
   Tooltip,
-  Legend,
   CartesianGrid,
   ReferenceLine
 } from 'recharts';
+import FinanceBreakdownsPanel from './FinanceBreakdownsPanel';
+import { formatMoney, round2 } from '../../utils/format';
 
 const MONTH_NAMES = [
   'Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio',
@@ -49,116 +38,156 @@ const MONTH_SHORT_NAMES = [
 ];
 
 const PERIOD_FILTERS = [
-  { id: '12m', label: 'Todo el Año (12M)' },
-  { id: 's1', label: '1er Semestre (Ene-Jun)' },
-  { id: 's2', label: '2º Semestre (Jul-Dic)' },
-  { id: 'trailing6', label: 'Últimos 6 Meses' },
-  { id: 'q1', label: 'T1 (Ene-Mar)' },
-  { id: 'q2', label: 'T2 (Abr-Jun)' },
-  { id: 'q3', label: 'T3 (Jul-Sep)' },
-  { id: 'q4', label: 'T4 (Oct-Dic)' },
+  { id: '12m', label: 'Año (12M)' },
+  { id: 's1', label: '1er Semestre' },
+  { id: 's2', label: '2º Semestre' },
+  { id: 'trailing6', label: 'Últimos 6M' },
+  { id: 'q1', label: 'T1' },
+  { id: 'q2', label: 'T2' },
+  { id: 'q3', label: 'T3' },
+  { id: 'q4', label: 'T4' }
 ];
 
-export default function FinanceYearView({ 
-  api, 
-  currentMonth, 
-  onSelectMonth 
+export default function FinanceYearView({
+  api,
+  currentMonth,
+  onSelectMonth,
+  selectedAccountId = null,
+  selectedCardFilter = null,
+  accounts = [],
+  onEditItem = null
 }) {
-  const currentYear = useMemoYear(currentMonth);
-  const [selectedYear, setSelectedYear] = useState(currentYear);
+  const initialYear = useMemo(() => {
+    if (!currentMonth) return new Date().getFullYear();
+    const y = parseInt(currentMonth.split('-')[0], 10);
+    return Number.isNaN(y) ? new Date().getFullYear() : y;
+  }, [currentMonth]);
+
+  const [selectedYear, setSelectedYear] = useState(initialYear);
   const [yearData, setYearData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [periodFilter, setPeriodFilter] = useState('12m');
   const [chartType, setChartType] = useState('flow'); // 'flow' | 'bars' | 'cumulative'
 
-  function useMemoYear(m) {
-    if (!m) return new Date().getFullYear();
-    const y = parseInt(m.split('-')[0], 10);
-    return isNaN(y) ? new Date().getFullYear() : y;
-  }
-
   useEffect(() => {
-    loadYearData(selectedYear);
-  }, [selectedYear]);
-
-  const loadYearData = async (year) => {
-    setLoading(true);
-    try {
-      const res = await api.getYearFinance(year);
-      const data = (res && res.data) ? res.data : res;
-      if (data && data.months) {
-        setYearData(data);
+    let active = true;
+    const loadYearData = async () => {
+      setLoading(true);
+      try {
+        const res = await api.getYearFinance(selectedYear);
+        const data = res && res.data ? res.data : res;
+        if (active && data && data.months) {
+          setYearData(data);
+        }
+      } catch (err) {
+        console.error('Error cargando proyección anual:', err);
+      } finally {
+        if (active) setLoading(false);
       }
-    } catch (err) {
-      console.error('Error cargando proyección anual:', err);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handlePrevYear = () => setSelectedYear(y => y - 1);
-  const handleNextYear = () => setSelectedYear(y => y + 1);
-  const handleCurrentYear = () => setSelectedYear(new Date().getFullYear());
+    };
+    loadYearData();
+    return () => {
+      active = false;
+    };
+  }, [api, selectedYear]);
 
   const now = new Date();
   const currentMonthKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
   const currentMonthNumber = now.getMonth() + 1;
 
-  const formatMoney = (val) => (Number(val) || 0).toLocaleString('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const defaultAccountId = accounts.find((a) => a.isDefault)?.id || accounts[0]?.id || 'acc-sabadell';
 
-  // 1. Calcular dataset consolidado de los 12 meses con acumulado progresivo
+  // Recalcular los 12 meses respetando filtro de cuenta/tarjeta si está activo
   const fullYearMonths = useMemo(() => {
     if (!yearData?.months) return [];
     let runningCumulative = 0;
+
     return yearData.months.map((m) => {
-      const income = Number(m.totalIncome) || 0;
-      const expenses = Number(m.totalExpenses) || 0;
-      const balance = Number(m.projectedBalance) || (income - expenses);
-      runningCumulative += balance;
+      const monthItems = (m.items || []).filter((item) => {
+        if (!selectedAccountId) return true;
+        const matchAcc = item.accountId === selectedAccountId || (!item.accountId && selectedAccountId === defaultAccountId);
+        if (!matchAcc) return false;
+        if (selectedCardFilter === 'direct') return !item.cardId;
+        if (selectedCardFilter) return item.cardId === selectedCardFilter;
+        return true;
+      });
+
+      const income = round2(monthItems.filter((i) => i.type === 'ingreso').reduce((s, i) => s + (Number(i.amount) || 0), 0));
+      const expenses = round2(monthItems.filter((i) => i.type === 'gasto').reduce((s, i) => s + (Number(i.amount) || 0), 0));
+      const fixedExpenses = round2(monthItems.filter((i) => i.type === 'gasto' && i.isRecurring).reduce((s, i) => s + (Number(i.amount) || 0), 0));
+      const punctualExpenses = round2(monthItems.filter((i) => i.type === 'gasto' && !i.isRecurring).reduce((s, i) => s + (Number(i.amount) || 0), 0));
+
+      const balance = round2(income - expenses);
+      runningCumulative = round2(runningCumulative + balance);
       const rate = income > 0 ? Math.round((balance / income) * 100) : 0;
       const monthIdx = m.monthNumber - 1;
 
+      const highlights = monthItems
+        .filter(
+          (item) =>
+            item.isExtraPay ||
+            item.frequency === 'anual' ||
+            item.frequency === 'semestral' ||
+            item.title?.toLowerCase().includes('extra') ||
+            Number(item.amount) >= 500
+        )
+        .map((i) => ({
+          id: i.id,
+          title: i.title,
+          amount: i.amount,
+          type: i.type,
+          isExtraPay: Boolean(i.isExtraPay)
+        }));
+
       return {
         ...m,
+        items: monthItems,
+        itemsCount: monthItems.length,
         income,
         expenses,
+        fixedExpenses,
+        punctualExpenses,
         balance,
         cumulativeSavings: runningCumulative,
         savingsRate: rate,
+        highlights,
         monthName: MONTH_NAMES[monthIdx],
-        shortName: MONTH_SHORT_NAMES[monthIdx],
+        shortName: MONTH_SHORT_NAMES[monthIdx]
       };
     });
-  }, [yearData]);
+  }, [yearData, selectedAccountId, selectedCardFilter, defaultAccountId]);
 
-  // 2. Filtrar dataset según el periodo seleccionado
   const displayMonths = useMemo(() => {
     if (fullYearMonths.length === 0) return [];
     switch (periodFilter) {
       case 's1':
-        return fullYearMonths.filter(m => m.monthNumber >= 1 && m.monthNumber <= 6);
+        return fullYearMonths.filter((m) => m.monthNumber >= 1 && m.monthNumber <= 6);
       case 's2':
-        return fullYearMonths.filter(m => m.monthNumber >= 7 && m.monthNumber <= 12);
+        return fullYearMonths.filter((m) => m.monthNumber >= 7 && m.monthNumber <= 12);
       case 'trailing6': {
         const start = Math.max(1, currentMonthNumber - 5);
         const end = Math.min(12, currentMonthNumber);
-        return fullYearMonths.filter(m => m.monthNumber >= start && m.monthNumber <= end);
+        return fullYearMonths.filter((m) => m.monthNumber >= start && m.monthNumber <= end);
       }
       case 'q1':
-        return fullYearMonths.filter(m => m.monthNumber >= 1 && m.monthNumber <= 3);
+        return fullYearMonths.filter((m) => m.monthNumber >= 1 && m.monthNumber <= 3);
       case 'q2':
-        return fullYearMonths.filter(m => m.monthNumber >= 4 && m.monthNumber <= 6);
+        return fullYearMonths.filter((m) => m.monthNumber >= 4 && m.monthNumber <= 6);
       case 'q3':
-        return fullYearMonths.filter(m => m.monthNumber >= 7 && m.monthNumber <= 9);
+        return fullYearMonths.filter((m) => m.monthNumber >= 7 && m.monthNumber <= 9);
       case 'q4':
-        return fullYearMonths.filter(m => m.monthNumber >= 10 && m.monthNumber <= 12);
+        return fullYearMonths.filter((m) => m.monthNumber >= 10 && m.monthNumber <= 12);
       case '12m':
       default:
         return fullYearMonths;
     }
   }, [fullYearMonths, periodFilter, currentMonthNumber]);
 
-  // 3. Métricas y KPIs agregados para el período visualizado
+  const periodItems = useMemo(
+    () => displayMonths.flatMap((m) => m.items || []),
+    [displayMonths]
+  );
+
   const periodMetrics = useMemo(() => {
     if (displayMonths.length === 0) {
       return {
@@ -168,7 +197,7 @@ export default function FinanceYearView({
         avgNetPerMonth: 0,
         avgSavingsRate: 0,
         bestMonth: null,
-        highestExpenseMonth: null,
+        highestExpenseMonth: null
       };
     }
 
@@ -182,16 +211,14 @@ export default function FinanceYearView({
       totalIncome += m.income;
       totalExpenses += m.expenses;
       netSavings += m.balance;
-
-      if (m.balance > (bestMonth.balance || -Infinity)) {
-        bestMonth = m;
-      }
-      if (m.expenses > (highestExpenseMonth.expenses || -Infinity)) {
-        highestExpenseMonth = m;
-      }
+      if (m.balance > (bestMonth.balance ?? -Infinity)) bestMonth = m;
+      if (m.expenses > (highestExpenseMonth.expenses ?? -Infinity)) highestExpenseMonth = m;
     });
 
-    const avgNetPerMonth = netSavings / displayMonths.length;
+    totalIncome = round2(totalIncome);
+    totalExpenses = round2(totalExpenses);
+    netSavings = round2(netSavings);
+    const avgNetPerMonth = round2(netSavings / displayMonths.length);
     const avgSavingsRate = totalIncome > 0 ? Math.round((netSavings / totalIncome) * 100) : 0;
 
     return {
@@ -201,119 +228,95 @@ export default function FinanceYearView({
       avgNetPerMonth,
       avgSavingsRate,
       bestMonth,
-      highestExpenseMonth,
+      highestExpenseMonth
     };
   }, [displayMonths]);
 
-  // Custom Glass Tooltip para el gráfico Recharts
-  const CustomChartTooltip = ({ active, payload, label }) => {
-    if (!active || !payload || !payload.length) return null;
-    const dataPoint = payload[0]?.payload;
-    if (!dataPoint) return null;
+  const activePeriodLabel = PERIOD_FILTERS.find((p) => p.id === periodFilter)?.label || `${selectedYear}`;
 
-    const isSurplus = dataPoint.balance >= 0;
+  const renderTooltip = ({ active, payload }) => {
+    if (!active || !payload?.length) return null;
+    const pt = payload[0]?.payload;
+    if (!pt) return null;
+    const isSurplus = pt.balance >= 0;
 
     return (
-      <div className="glass-ios-elevated p-4 rounded-2xl border border-white/20 shadow-2xl backdrop-blur-2xl text-xs space-y-2 min-w-[200px]">
-        <div className="flex items-center justify-between pb-1.5 border-b border-white/10">
-          <span className="font-bold text-sm text-white">{dataPoint.monthName} {selectedYear}</span>
-          <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${isSurplus ? 'bg-emerald-500/20 text-emerald-300' : 'bg-rose-500/20 text-rose-300'}`}>
+      <div className="atelier-elevated p-3.5 rounded-2xl text-xs space-y-1.5 min-w-[205px]">
+        <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-line">
+          <span className="font-bold text-ink">{pt.monthName} {selectedYear}</span>
+          <span className={`font-mono text-[10px] font-bold px-2 py-0.5 rounded-md ${isSurplus ? 'bg-moss-soft text-moss' : 'bg-signal-soft text-signal'}`}>
             {isSurplus ? 'Superávit' : 'Déficit'}
           </span>
         </div>
-
-        <div className="space-y-1 font-mono">
-          <div className="flex items-center justify-between text-emerald-400">
-            <span className="text-slate-300">Ingresos:</span>
-            <span className="font-bold">+{formatMoney(dataPoint.income)}€</span>
+        <div className="space-y-1 font-mono tabular">
+          <div className="flex justify-between gap-3 text-moss">
+            <span className="text-ink-secondary">Ingresos:</span>
+            <strong>+{formatMoney(pt.income)}€</strong>
           </div>
-
-          <div className="flex items-center justify-between text-rose-400">
-            <span className="text-slate-300">Gastos:</span>
-            <span className="font-bold">-{formatMoney(dataPoint.expenses)}€</span>
+          <div className="flex justify-between gap-3 text-signal">
+            <span className="text-ink-secondary">Gastos:</span>
+            <strong>-{formatMoney(pt.expenses)}€</strong>
           </div>
-
-          <div className={`flex items-center justify-between font-bold pt-1 border-t border-white/10 ${isSurplus ? 'text-cyan-300' : 'text-rose-400'}`}>
-            <span>Saldo Neto Mes:</span>
-            <span>{isSurplus ? `+${formatMoney(dataPoint.balance)}€` : `${formatMoney(dataPoint.balance)}€`}</span>
+          <div className={`flex justify-between gap-3 pt-1 border-t border-line font-bold ${isSurplus ? 'text-moss' : 'text-signal'}`}>
+            <span>Neto mes:</span>
+            <span>{isSurplus ? '+' : ''}{formatMoney(pt.balance)}€</span>
           </div>
-
-          <div className="flex items-center justify-between text-amber-300 pt-0.5">
-            <span className="text-slate-400">Ahorro Acumulado:</span>
-            <span className="font-bold">{dataPoint.cumulativeSavings >= 0 ? `+${formatMoney(dataPoint.cumulativeSavings)}€` : `${formatMoney(dataPoint.cumulativeSavings)}€`}</span>
+          <div className="flex justify-between gap-3 text-ochre font-bold">
+            <span className="text-ink-muted font-normal">Acumulado:</span>
+            <span>{pt.cumulativeSavings >= 0 ? '+' : ''}{formatMoney(pt.cumulativeSavings)}€</span>
           </div>
-
-          {dataPoint.income > 0 && (
-            <div className="flex items-center justify-between text-slate-300 pt-0.5 text-[11px]">
-              <span className="text-slate-400">Tasa de Ahorro:</span>
-              <span className="font-semibold">{dataPoint.savingsRate}%</span>
-            </div>
-          )}
         </div>
       </div>
     );
   };
 
   return (
-    <div className="space-y-6">
-      
-      {/* 1. CABECERA PRINCIPAL: SELECTOR DE AÑO Y TARJETA CONTEXTUAL */}
-      <div className="glass-ios-elevated p-6 sm:p-7 rounded-[32px] border border-white/15 shadow-ios-diffuse space-y-6 relative overflow-hidden">
-        {/* Ambient Glows */}
-        <div className="absolute -top-24 -right-24 w-80 h-80 bg-amber-500/10 rounded-full blur-3xl pointer-events-none" />
-        <div className="absolute -bottom-24 -left-24 w-80 h-80 bg-cyan-500/10 rounded-full blur-3xl pointer-events-none" />
-        
-        {/* Selector de Año y Título */}
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-5 border-b border-white/10 relative z-10">
-          <div className="flex items-center gap-3.5">
-            <div className="w-12 h-12 rounded-2xl bg-amber-400/15 border border-amber-400/30 flex items-center justify-center text-amber-400 shadow-sm">
-              <CalendarIcon className="w-6 h-6" />
+    <div className="space-y-5">
+      {/* 1. CABECERA + SELECTOR DE AÑO + FILTRO TEMPORAL */}
+      <div className="atelier-plate rounded-[24px] overflow-hidden">
+        <div className="p-4 sm:p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-line">
+          <div className="flex items-start gap-3">
+            <div className="w-11 h-11 rounded-2xl bg-ochre-soft text-ochre border border-ochre/30 flex items-center justify-center flex-shrink-0">
+              <CalendarIcon className="w-5 h-5" />
             </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <span className="text-[11px] uppercase font-black text-amber-400 tracking-wider block">
-                  Visión Multimes y Flujo Anual
-                </span>
-                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-white/[0.08] text-slate-300 border border-white/10">
-                  {displayMonths.length} Meses en Vista
-                </span>
-              </div>
-              <h3 className="text-xl sm:text-2xl font-bold text-white tracking-tight">
-                Evolución Multimes de {selectedYear}
+            <div className="min-w-0">
+              <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-ochre font-bold block">
+                Calendario por Meses · {displayMonths.length} meses en vista
+              </span>
+              <h3 className="font-editorial text-2xl sm:text-3xl text-ink leading-tight">
+                Visión Multimes {selectedYear}
               </h3>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5">
-            <div className="p-1 rounded-2xl bg-white/[0.05] border border-white/10 flex items-center gap-1 backdrop-blur-xl">
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="p-1 rounded-2xl bg-recessed border border-line flex items-center gap-1">
               <button
                 type="button"
-                onClick={handlePrevYear}
-                className="w-9 h-9 rounded-xl hover:bg-white/10 text-slate-300 hover:text-white flex items-center justify-center touch-press transition-all"
-                title="Año anterior"
+                onClick={() => setSelectedYear((y) => y - 1)}
+                className="min-w-[42px] min-h-[42px] rounded-xl bg-plate hover:bg-elevated text-ink flex items-center justify-center touch-press"
+                aria-label="Año anterior"
               >
-                <ChevronLeft className="w-5 h-5" />
+                <ChevronLeft className="w-4 h-4" />
               </button>
-
-              <span className="px-3.5 py-1 text-white font-mono font-black text-base min-w-[70px] text-center tracking-tight">
+              <span className="px-3 font-mono font-bold text-base text-ink tabular min-w-[68px] text-center">
                 {selectedYear}
               </span>
-
               <button
                 type="button"
-                onClick={handleNextYear}
-                className="w-9 h-9 rounded-xl hover:bg-white/10 text-slate-300 hover:text-white flex items-center justify-center touch-press transition-all"
-                title="Año siguiente"
+                onClick={() => setSelectedYear((y) => y + 1)}
+                className="min-w-[42px] min-h-[42px] rounded-xl bg-plate hover:bg-elevated text-ink flex items-center justify-center touch-press"
+                aria-label="Año siguiente"
               >
-                <ChevronRight className="w-5 h-5" />
+                <ChevronRight className="w-4 h-4" />
               </button>
             </div>
 
             {selectedYear !== now.getFullYear() && (
               <button
                 type="button"
-                onClick={handleCurrentYear}
-                className="px-4 py-2 rounded-2xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-black touch-press transition-all shadow-md"
+                onClick={() => setSelectedYear(now.getFullYear())}
+                className="min-h-[44px] px-4 rounded-2xl bg-ink text-plate text-xs font-semibold touch-press"
               >
                 Año actual ({now.getFullYear()})
               </button>
@@ -321,374 +324,318 @@ export default function FinanceYearView({
           </div>
         </div>
 
-        {/* Selector de Rango / Filtro Temporal (Multimes) */}
-        <div className="space-y-2 relative z-10">
-          <div className="flex items-center gap-2 text-xs font-semibold text-slate-300">
-            <SlidersHorizontal className="w-3.5 h-3.5 text-amber-400" />
-            <span>Ventana de visualización temporal:</span>
-          </div>
-          <div className="flex flex-wrap gap-1.5 p-1.5 bg-white/[0.03] rounded-2xl border border-white/10">
-            {PERIOD_FILTERS.map(pf => {
-              const isActive = periodFilter === pf.id;
-              return (
-                <button
-                  key={pf.id}
-                  type="button"
-                  onClick={() => setPeriodFilter(pf.id)}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all touch-press ${
-                    isActive
-                      ? 'bg-amber-400 text-slate-950 font-black shadow-[0_4px_16px_rgba(255,159,10,0.35)]'
-                      : 'text-slate-300 hover:text-white hover:bg-white/[0.06]'
-                  }`}
-                >
-                  {pf.label}
-                </button>
-              );
-            })}
-          </div>
+        {/* Ventana temporal (táctil horizontal en móvil, wrap en tablet/escritorio) */}
+        <div className="px-4 sm:px-6 py-3 bg-recessed/50 border-b border-line flex items-center gap-1.5 overflow-x-auto no-scrollbar sm:flex-wrap">
+          {PERIOD_FILTERS.map((pf) => {
+            const active = periodFilter === pf.id;
+            return (
+              <button
+                key={pf.id}
+                type="button"
+                onClick={() => setPeriodFilter(pf.id)}
+                className={`min-h-[38px] px-3 rounded-xl text-xs font-semibold flex-shrink-0 border transition-colors touch-press ${
+                  active
+                    ? 'bg-ink text-plate border-ink'
+                    : 'bg-plate text-ink-secondary border-line hover:text-ink'
+                }`}
+              >
+                {pf.label}
+              </button>
+            );
+          })}
         </div>
 
-        {/* 4 Métricas Clave del Periodo */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5 relative z-10">
-          
-          <div className="glass-ios p-4 rounded-2xl border border-emerald-500/20 hover:border-emerald-500/35 transition-all space-y-1">
-            <span className="text-[11px] font-bold text-emerald-400 uppercase tracking-wider flex items-center gap-1.5">
-              <TrendingUp className="w-3.5 h-3.5" />
-              <span>Ingresos ({periodFilter === '12m' ? 'Anual' : 'Período'})</span>
+        {/* 4 KPIs del periodo (grid gap-px para que los números grandes nunca rompan) */}
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-px bg-line">
+          <div className="bg-plate p-3.5 sm:p-5">
+            <span className="font-mono text-[10px] uppercase tracking-[0.12em] text-moss font-bold flex items-center gap-1">
+              <TrendingUp className="w-3.5 h-3.5 flex-shrink-0" />
+              <span>Ingresos</span>
             </span>
-            <p className="text-2xl font-bold font-mono text-white tracking-tight">
+            <p className="font-mono text-[clamp(1rem,4vw,1.45rem)] font-bold text-moss tabular whitespace-nowrap mt-1">
               +{formatMoney(periodMetrics.totalIncome)}€
             </p>
-            <p className="text-[11px] text-slate-400">
-              Media: ~{formatMoney(displayMonths.length > 0 ? periodMetrics.totalIncome / displayMonths.length : 0)}€ / mes
-            </p>
+            <span className="text-[11px] text-ink-muted block mt-0.5">
+              ~{formatMoney(displayMonths.length > 0 ? periodMetrics.totalIncome / displayMonths.length : 0)}€/mes
+            </span>
           </div>
 
-          <div className="glass-ios p-4 rounded-2xl border border-rose-500/20 hover:border-rose-500/35 transition-all space-y-1">
-            <span className="text-[11px] font-bold text-rose-400 uppercase tracking-wider flex items-center gap-1.5">
-              <TrendingDown className="w-3.5 h-3.5" />
-              <span>Gastos ({periodFilter === '12m' ? 'Anual' : 'Período'})</span>
+          <div className="bg-plate p-3.5 sm:p-5">
+            <span className="font-mono text-[10px] uppercase tracking-[0.12em] text-signal font-bold flex items-center gap-1">
+              <TrendingDown className="w-3.5 h-3.5 flex-shrink-0" />
+              <span>Gastos</span>
             </span>
-            <p className="text-2xl font-bold font-mono text-white tracking-tight">
+            <p className="font-mono text-[clamp(1rem,4vw,1.45rem)] font-bold text-signal tabular whitespace-nowrap mt-1">
               -{formatMoney(periodMetrics.totalExpenses)}€
             </p>
-            <p className="text-[11px] text-slate-400">
-              Media: ~{formatMoney(displayMonths.length > 0 ? periodMetrics.totalExpenses / displayMonths.length : 0)}€ / mes
-            </p>
-          </div>
-
-          <div className="glass-ios p-4 rounded-2xl border border-cyan-500/20 hover:border-cyan-500/35 transition-all space-y-1">
-            <span className="text-[11px] font-bold text-cyan-300 uppercase tracking-wider flex items-center gap-1.5">
-              <Wallet className="w-3.5 h-3.5" />
-              <span>Ahorro Neto Período</span>
+            <span className="text-[11px] text-ink-muted block mt-0.5">
+              ~{formatMoney(displayMonths.length > 0 ? periodMetrics.totalExpenses / displayMonths.length : 0)}€/mes
             </span>
-            <div className="flex items-baseline gap-2">
-              <p className={`text-2xl font-bold font-mono tracking-tight ${periodMetrics.netSavings >= 0 ? 'text-cyan-300' : 'text-rose-400'}`}>
-                {periodMetrics.netSavings >= 0 ? `+${formatMoney(periodMetrics.netSavings)}€` : `${formatMoney(periodMetrics.netSavings)}€`}
-              </p>
-              {periodMetrics.totalIncome > 0 && (
-                <span className="text-xs font-black text-cyan-300 font-mono">
-                  ({periodMetrics.avgSavingsRate}%)
-                </span>
-              )}
-            </div>
-            <p className="text-[11px] text-slate-400">
-              Media neta: {periodMetrics.avgNetPerMonth >= 0 ? `+${formatMoney(periodMetrics.avgNetPerMonth)}€` : `${formatMoney(periodMetrics.avgNetPerMonth)}€`} / mes
-            </p>
           </div>
 
-          <div className="glass-ios p-4 rounded-2xl border border-amber-500/20 hover:border-amber-500/35 transition-all space-y-1">
-            <span className="text-[11px] font-bold text-amber-400 uppercase tracking-wider flex items-center gap-1.5">
-              <Sparkles className="w-3.5 h-3.5" />
-              <span>Hito Destacado</span>
+          <div className="bg-plate p-3.5 sm:p-5">
+            <span className="font-mono text-[10px] uppercase tracking-[0.12em] text-cobalt font-bold flex items-center gap-1">
+              <Wallet className="w-3.5 h-3.5 flex-shrink-0" />
+              <span>Ahorro Neto ({periodMetrics.avgSavingsRate}%)</span>
+            </span>
+            <p className={`font-mono text-[clamp(1rem,4vw,1.45rem)] font-bold tabular whitespace-nowrap mt-1 ${periodMetrics.netSavings >= 0 ? 'text-moss' : 'text-signal'}`}>
+              {periodMetrics.netSavings >= 0 ? '+' : ''}{formatMoney(periodMetrics.netSavings)}€
+            </p>
+            <span className="text-[11px] text-ink-muted block mt-0.5">
+              Media: {periodMetrics.avgNetPerMonth >= 0 ? '+' : ''}{formatMoney(periodMetrics.avgNetPerMonth)}€/mes
+            </span>
+          </div>
+
+          <div className="bg-plate p-3.5 sm:p-5">
+            <span className="font-mono text-[10px] uppercase tracking-[0.12em] text-ochre font-bold flex items-center gap-1">
+              <Sparkles className="w-3.5 h-3.5 flex-shrink-0" />
+              <span>Mejor Mes</span>
             </span>
             {periodMetrics.bestMonth ? (
-              <div>
-                <p className="text-sm font-bold text-white truncate">
-                  Mejor mes: <span className="text-amber-300">{periodMetrics.bestMonth.monthName}</span>
+              <>
+                <p className="font-editorial text-xl sm:text-2xl text-ink leading-tight mt-0.5">
+                  {periodMetrics.bestMonth.monthName}
                 </p>
-                <p className="text-xs font-bold font-mono text-emerald-400">
-                  +{formatMoney(periodMetrics.bestMonth.balance)}€ saldo neto
-                </p>
-                {periodMetrics.highestExpenseMonth && periodMetrics.highestExpenseMonth.month !== periodMetrics.bestMonth.month && (
-                  <p className="text-[11px] text-slate-400 truncate mt-0.5">
-                    Mayor gasto: {periodMetrics.highestExpenseMonth.monthName} (-{formatMoney(periodMetrics.highestExpenseMonth.expenses)}€)
-                  </p>
-                )}
-              </div>
+                <span className="font-mono text-xs font-bold text-moss tabular whitespace-nowrap block">
+                  +{formatMoney(periodMetrics.bestMonth.balance)}€ neto
+                </span>
+              </>
             ) : (
-              <p className="text-xs text-slate-400">Sin datos de periodo</p>
+              <p className="text-xs text-ink-muted mt-1">Sin datos</p>
             )}
           </div>
-
         </div>
-
       </div>
 
-      {/* 2. GRÁFICO DE EVOLUCIÓN MULTIMES (RECHARTS) */}
-      <div className="glass-ios-elevated p-6 sm:p-7 rounded-[32px] border border-white/15 shadow-ios-diffuse space-y-4">
-        
-        {/* Cabecera del Gráfico y Switcher de Modalidad */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-white/10">
+      {/* 2. GRÁFICO DE EVOLUCIÓN MULTIMES */}
+      <div className="atelier-plate rounded-[24px] p-4 sm:p-6 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
-            <h4 className="text-lg font-bold text-white tracking-tight flex items-center gap-2">
-              <LineChartIcon className="w-5 h-5 text-amber-400" />
-              <span>Curva de Evolución Financiera Multimes</span>
+            <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-ink-muted block">
+              Comparativa mensual · {selectedYear}
+            </span>
+            <h4 className="font-editorial text-2xl text-ink leading-tight">
+              Evolución de Ingresos, Gastos y Ahorro
             </h4>
-            <p className="text-xs text-slate-400">
-              Tendencia visual y comparativa directa a lo largo de los meses de {selectedYear}
-            </p>
           </div>
 
-          <div className="flex items-center gap-1.5 p-1 bg-white/[0.04] rounded-2xl border border-white/10 w-fit">
-            <button
-              type="button"
-              onClick={() => setChartType('flow')}
-              className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all touch-press ${
-                chartType === 'flow'
-                  ? 'bg-amber-400 text-slate-950 font-black shadow-md'
-                  : 'text-slate-300 hover:text-white'
-              }`}
-            >
-              Flujo y Balance
-            </button>
-            <button
-              type="button"
-              onClick={() => setChartType('bars')}
-              className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all touch-press ${
-                chartType === 'bars'
-                  ? 'bg-amber-400 text-slate-950 font-black shadow-md'
-                  : 'text-slate-300 hover:text-white'
-              }`}
-            >
-              Barras Comparativas
-            </button>
-            <button
-              type="button"
-              onClick={() => setChartType('cumulative')}
-              className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all touch-press ${
-                chartType === 'cumulative'
-                  ? 'bg-amber-400 text-slate-950 font-black shadow-md'
-                  : 'text-slate-300 hover:text-white'
-              }`}
-            >
-              Ahorro Acumulado
-            </button>
+          <div className="p-1 rounded-xl bg-recessed border border-line grid grid-cols-3 gap-1 w-full sm:w-auto">
+            {[
+              { id: 'flow', label: 'Flujo' },
+              { id: 'bars', label: 'Barras' },
+              { id: 'cumulative', label: 'Acumulado' }
+            ].map((c) => (
+              <button
+                key={c.id}
+                type="button"
+                onClick={() => setChartType(c.id)}
+                className={`min-h-[38px] px-3 rounded-lg text-xs font-semibold transition-colors touch-press ${
+                  chartType === c.id ? 'bg-ink text-plate' : 'text-ink-muted hover:text-ink'
+                }`}
+              >
+                {c.label}
+              </button>
+            ))}
           </div>
         </div>
 
-        {/* Gráfico Recharts */}
-        <div className="h-[320px] sm:h-[380px] w-full pt-2">
+        <div className="h-[250px] sm:h-[320px] w-full">
           {loading ? (
-            <div className="h-full w-full flex items-center justify-center animate-pulse">
-              <div className="text-slate-400 text-sm flex items-center gap-2">
-                <Clock className="w-5 h-5 animate-spin text-amber-400" />
-                <span>Calculando evolución de {selectedYear}...</span>
-              </div>
-            </div>
-          ) : displayMonths.length === 0 ? (
-            <div className="h-full w-full flex items-center justify-center text-slate-400 text-sm">
-              No hay datos disponibles para el periodo seleccionado.
+            <div className="h-full flex items-center justify-center text-xs text-ink-muted">
+              <Clock className="w-4 h-4 animate-spin mr-2 text-ochre" />
+              Calculando evolución de {selectedYear}...
             </div>
           ) : (
             <ResponsiveContainer width="100%" height="100%">
               {chartType === 'flow' ? (
-                <AreaChart data={displayMonths} margin={{ top: 10, right: 15, left: -10, bottom: 0 }}>
+                <AreaChart data={displayMonths} margin={{ top: 8, right: 8, left: -12, bottom: 0 }}>
                   <defs>
-                    <linearGradient id="colorIncome" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="var(--accent-moss)" stopOpacity={0.32}/>
-                      <stop offset="95%" stopColor="var(--accent-moss)" stopOpacity={0.0}/>
+                    <linearGradient id="yrIncome" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="5%" stopColor="var(--accent-moss)" stopOpacity={0.3} />
+                      <stop offset="95%" stopColor="var(--accent-moss)" stopOpacity={0.02} />
                     </linearGradient>
-                    <linearGradient id="colorExpenses" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="var(--accent-signal)" stopOpacity={0.26}/>
-                      <stop offset="95%" stopColor="var(--accent-signal)" stopOpacity={0.0}/>
-                    </linearGradient>
-                    <linearGradient id="colorBalance" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="var(--accent-cobalt)" stopOpacity={0.26}/>
-                      <stop offset="95%" stopColor="var(--accent-cobalt)" stopOpacity={0.0}/>
+                    <linearGradient id="yrExpenses" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="5%" stopColor="var(--accent-signal)" stopOpacity={0.25} />
+                      <stop offset="95%" stopColor="var(--accent-signal)" stopOpacity={0.02} />
                     </linearGradient>
                   </defs>
-                  <CartesianGrid strokeDasharray="3 3" stroke="var(--border-hairline)" />
-                  <XAxis dataKey="shortName" stroke="var(--ink-muted)" fontSize={12} tickLine={false} />
-                  <YAxis stroke="var(--ink-muted)" fontSize={12} tickLine={false} tickFormatter={(val) => `${Math.round(val)}€`} />
-                  <Tooltip content={<CustomChartTooltip />} />
-                  <Legend wrapperStyle={{ fontSize: '12px', paddingTop: '10px' }} />
+                  <CartesianGrid strokeDasharray="3 3" stroke="var(--border-hairline)" vertical={false} />
+                  <XAxis dataKey="shortName" stroke="var(--ink-muted)" fontSize={11} tickLine={false} axisLine={false} />
+                  <YAxis stroke="var(--ink-muted)" fontSize={11} tickLine={false} axisLine={false} tickFormatter={(v) => `${Math.round(v / 1000 * 10) / 10}k`} />
+                  <Tooltip content={renderTooltip} />
                   <ReferenceLine y={0} stroke="var(--border-strong)" strokeDasharray="3 3" />
-                  <Area type="monotone" dataKey="income" name="Ingresos (+€)" stroke="var(--accent-moss)" strokeWidth={2.5} fillOpacity={1} fill="url(#colorIncome)" />
-                  <Area type="monotone" dataKey="expenses" name="Gastos (-€)" stroke="var(--accent-signal)" strokeWidth={2.5} fillOpacity={1} fill="url(#colorExpenses)" />
-                  <Line type="monotone" dataKey="balance" name="Saldo Neto Mes" stroke="var(--accent-cobalt)" strokeWidth={2.5} dot={{ fill: 'var(--accent-cobalt)', r: 4 }} activeDot={{ r: 6 }} />
+                  <Area type="monotone" dataKey="income" name="Ingresos" stroke="var(--accent-moss)" strokeWidth={2.5} fill="url(#yrIncome)" />
+                  <Area type="monotone" dataKey="expenses" name="Gastos" stroke="var(--accent-signal)" strokeWidth={2.5} fill="url(#yrExpenses)" />
+                  <Line type="monotone" dataKey="balance" name="Neto" stroke="var(--accent-cobalt)" strokeWidth={2.5} dot={{ r: 3.5, fill: 'var(--accent-cobalt)' }} />
                 </AreaChart>
               ) : chartType === 'bars' ? (
-                <BarChart data={displayMonths} margin={{ top: 10, right: 15, left: -10, bottom: 0 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="var(--border-hairline)" />
-                  <XAxis dataKey="shortName" stroke="var(--ink-muted)" fontSize={12} tickLine={false} />
-                  <YAxis stroke="var(--ink-muted)" fontSize={12} tickLine={false} tickFormatter={(val) => `${Math.round(val)}€`} />
-                  <Tooltip content={<CustomChartTooltip />} />
-                  <Legend wrapperStyle={{ fontSize: '12px', paddingTop: '10px' }} />
-                  <Bar dataKey="income" name="Ingresos (+€)" fill="var(--accent-moss)" radius={[6, 6, 0, 0]} maxBarSize={32} />
-                  <Bar dataKey="expenses" name="Gastos (-€)" fill="var(--accent-signal)" radius={[6, 6, 0, 0]} maxBarSize={32} />
-                  <Bar dataKey="balance" name="Saldo Neto" fill="var(--accent-cobalt)" radius={[5, 5, 0, 0]} maxBarSize={20} />
+                <BarChart data={displayMonths} margin={{ top: 8, right: 8, left: -12, bottom: 0 }}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="var(--border-hairline)" vertical={false} />
+                  <XAxis dataKey="shortName" stroke="var(--ink-muted)" fontSize={11} tickLine={false} axisLine={false} />
+                  <YAxis stroke="var(--ink-muted)" fontSize={11} tickLine={false} axisLine={false} tickFormatter={(v) => `${Math.round(v / 1000 * 10) / 10}k`} />
+                  <Tooltip content={renderTooltip} />
+                  <Bar dataKey="income" name="Ingresos" fill="var(--accent-moss)" radius={[5, 5, 0, 0]} maxBarSize={24} />
+                  <Bar dataKey="expenses" name="Gastos" fill="var(--accent-signal)" radius={[5, 5, 0, 0]} maxBarSize={24} />
                 </BarChart>
               ) : (
-                <AreaChart data={displayMonths} margin={{ top: 10, right: 15, left: -10, bottom: 0 }}>
+                <AreaChart data={displayMonths} margin={{ top: 8, right: 8, left: -12, bottom: 0 }}>
                   <defs>
-                    <linearGradient id="colorCumulative" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="var(--accent-ochre)" stopOpacity={0.38}/>
-                      <stop offset="95%" stopColor="var(--accent-ochre)" stopOpacity={0.0}/>
+                    <linearGradient id="yrCumul" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="5%" stopColor="var(--accent-ochre)" stopOpacity={0.35} />
+                      <stop offset="95%" stopColor="var(--accent-ochre)" stopOpacity={0.02} />
                     </linearGradient>
                   </defs>
-                  <CartesianGrid strokeDasharray="3 3" stroke="var(--border-hairline)" />
-                  <XAxis dataKey="shortName" stroke="var(--ink-muted)" fontSize={12} tickLine={false} />
-                  <YAxis stroke="var(--ink-muted)" fontSize={12} tickLine={false} tickFormatter={(val) => `${Math.round(val)}€`} />
-                  <Tooltip content={<CustomChartTooltip />} />
-                  <Legend wrapperStyle={{ fontSize: '12px', paddingTop: '10px' }} />
+                  <CartesianGrid strokeDasharray="3 3" stroke="var(--border-hairline)" vertical={false} />
+                  <XAxis dataKey="shortName" stroke="var(--ink-muted)" fontSize={11} tickLine={false} axisLine={false} />
+                  <YAxis stroke="var(--ink-muted)" fontSize={11} tickLine={false} axisLine={false} tickFormatter={(v) => `${Math.round(v / 1000 * 10) / 10}k`} />
+                  <Tooltip content={renderTooltip} />
                   <ReferenceLine y={0} stroke="var(--border-strong)" strokeDasharray="3 3" />
-                  <Area type="monotone" dataKey="cumulativeSavings" name="Ahorro Neto Acumulado Progresivo (€)" stroke="var(--accent-ochre)" strokeWidth={3} fillOpacity={1} fill="url(#colorCumulative)" dot={{ fill: 'var(--accent-ochre)', r: 4 }} activeDot={{ r: 7 }} />
+                  <Area type="monotone" dataKey="cumulativeSavings" name="Acumulado" stroke="var(--accent-ochre)" strokeWidth={2.5} fill="url(#yrCumul)" />
                 </AreaChart>
               )}
             </ResponsiveContainer>
           )}
         </div>
-
       </div>
 
-      {/* 3. CUADRÍCULA DETALLADA DE MESES (1-CLICK NAVEGACIÓN A CADA MES) */}
-      <div className="space-y-4">
-        <div className="flex items-center justify-between">
+      {/* 3. AGRUPADOS Y DESGLOSES DEL PERÍODO SELECCIONADO */}
+      <FinanceBreakdownsPanel
+        items={periodItems}
+        accounts={accounts}
+        periodLabel={`${activePeriodLabel} ${selectedYear}`}
+        onEditItem={onEditItem}
+      />
+
+      {/* 4. CUADRÍCULA DEL CALENDARIO POR MESES (TOCA UN MES PARA IR A SUS DÍAS) */}
+      <div className="space-y-3">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1">
           <div className="flex items-center gap-2">
-            <Layers className="w-5 h-5 text-amber-400" />
-            <h4 className="text-lg font-bold text-white tracking-tight">
-              Desglose Individual de los Meses ({displayMonths.length})
+            <Layers className="w-4 h-4 text-ochre" />
+            <h4 className="font-editorial text-2xl text-ink">
+              Mes a mes ({displayMonths.length})
             </h4>
           </div>
-          <span className="text-xs text-slate-400">
-            Haz clic en cualquier tarjeta para abrir su calendario diario
+          <span className="text-xs text-ink-muted">
+            Toca cualquier mes para abrir su calendario por días
           </span>
         </div>
 
         {loading ? (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 animate-pulse">
-            {Array.from({ length: 8 }).map((_, i) => (
-              <div key={i} className="h-52 rounded-[28px] bg-white/[0.03] border border-white/5 p-5 space-y-3" />
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3.5 animate-pulse">
+            {Array.from({ length: 6 }).map((_, i) => (
+              <div key={i} className="h-48 rounded-[22px] bg-plate border border-line" />
             ))}
           </div>
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3.5">
             {displayMonths.map((m) => {
-              const isCurrentMonth = m.month === currentMonthKey;
-              const isViewingThisMonth = m.month === currentMonth;
+              const isCurrent = m.month === currentMonthKey;
+              const isViewing = m.month === currentMonth;
               const isPositive = m.balance >= 0;
 
               return (
-                <motion.div
+                <div
                   key={m.month}
-                  whileHover={{ y: -3 }}
-                  onClick={() => onSelectMonth(m.month)}
-                  className={`group p-5 rounded-[28px] border transition-all duration-200 cursor-pointer flex flex-col justify-between space-y-3.5 select-none touch-press ${
-                    isCurrentMonth
-                      ? 'bg-gradient-to-b from-amber-500/15 via-white/[0.06] to-white/[0.02] border-amber-400/40 shadow-[0_8px_24px_rgba(255,159,10,0.15)] ring-1 ring-amber-400/30'
-                      : isViewingThisMonth
-                      ? 'bg-gradient-to-b from-cyan-500/15 via-white/[0.06] to-white/[0.02] border-cyan-400/40 ring-1 ring-cyan-400/30 shadow-ios-ambient'
-                      : 'glass-ios border-white/10 hover:border-white/25 hover:bg-white/[0.06] shadow-ios-ambient'
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => onSelectMonth?.(m.month)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      onSelectMonth?.(m.month);
+                    }
+                  }}
+                  className={`atelier-plate rounded-[22px] p-4 sm:p-5 flex flex-col justify-between gap-3.5 cursor-pointer transition-all hover:border-line-strong touch-press ${
+                    isCurrent
+                      ? 'ring-2 ring-signal/40 border-signal'
+                      : isViewing
+                      ? 'ring-2 ring-ink/20 border-ink'
+                      : ''
                   }`}
                 >
-                  {/* Cabecera de la Tarjeta del Mes */}
-                  <div className="flex items-center justify-between pb-2.5 border-b border-white/10">
-                    <div className="flex items-center gap-2">
-                      <h5 className="text-base sm:text-lg font-bold text-white tracking-tight">
-                        {m.monthName}
-                      </h5>
-                      {isCurrentMonth && (
-                        <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase bg-amber-400 text-slate-950 shadow-md">
-                          Actual
+                  <div className="space-y-3">
+                    {/* Cabecera mes */}
+                    <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-line">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <h5 className="font-editorial text-2xl text-ink leading-none">
+                          {m.monthName}
+                        </h5>
+                        {isCurrent && (
+                          <span className="font-mono text-[10px] uppercase font-bold px-2 py-0.5 rounded-md bg-signal text-[#FAF8F3]">
+                            Actual
+                          </span>
+                        )}
+                      </div>
+                      <span className="font-mono text-[11px] text-ink-muted whitespace-nowrap">
+                        {m.itemsCount} movs.
+                      </span>
+                    </div>
+
+                    {/* Ingresos, Gastos y Neto completos */}
+                    <div className="space-y-1.5 font-mono text-xs tabular">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-ink-secondary">Ingresos</span>
+                        <span className="font-bold text-moss whitespace-nowrap">+{formatMoney(m.income)}€</span>
+                      </div>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-ink-secondary">Gastos</span>
+                        <span className="font-bold text-signal whitespace-nowrap">-{formatMoney(m.expenses)}€</span>
+                      </div>
+                      <div className="flex items-center justify-between gap-2 text-[11px] text-ink-muted">
+                        <span>Fijos / Puntuales</span>
+                        <span className="whitespace-nowrap">
+                          {formatMoney(m.fixedExpenses)}€ / {formatMoney(m.punctualExpenses)}€
                         </span>
-                      )}
+                      </div>
                     </div>
-                    <span className="text-xs text-slate-400 font-mono">
-                      {m.itemsCount} {m.itemsCount === 1 ? 'recibo' : 'recibos'}
-                    </span>
-                  </div>
 
-                  {/* Métricas del Mes: Ingresos vs Gastos */}
-                  <div className="space-y-1.5">
-                    <div className="flex items-center justify-between text-xs">
-                      <span className="text-slate-300">Ingresos:</span>
-                      <span className="font-bold font-mono text-emerald-400">
-                        +{formatMoney(m.income)}€
+                    {/* Saldo neto del mes */}
+                    <div
+                      className={`p-3 rounded-xl border flex items-center justify-between gap-2 ${
+                        isPositive
+                          ? 'bg-moss-soft border-moss/25 text-moss'
+                          : 'bg-signal-soft border-signal/25 text-signal'
+                      }`}
+                    >
+                      <span className="text-xs font-bold">Saldo Neto</span>
+                      <span className="font-mono text-sm sm:text-base font-bold tabular whitespace-nowrap">
+                        {isPositive ? '+' : ''}{formatMoney(m.balance)}€
                       </span>
                     </div>
 
-                    <div className="flex items-center justify-between text-xs">
-                      <span className="text-slate-300">Gastos:</span>
-                      <span className="font-bold font-mono text-rose-400">
-                        -{formatMoney(m.expenses)}€
-                      </span>
-                    </div>
-
-                    {/* Balance Neto de Cierre del Mes */}
-                    <div className={`p-2.5 rounded-2xl border flex items-center justify-between mt-2.5 ${
-                      isPositive 
-                        ? 'bg-emerald-500/15 border-emerald-400/30 text-emerald-300' 
-                        : 'bg-rose-500/15 border-rose-400/30 text-rose-300'
-                    }`}>
-                      <span className="text-[11px] font-bold">Saldo Neto Mes:</span>
-                      <span className="text-sm font-black font-mono tracking-tight">
-                        {isPositive ? `+${formatMoney(m.balance)}€` : `${formatMoney(m.balance)}€`}
-                      </span>
-                    </div>
-
-                    {/* Ahorro acumulado progresivo */}
-                    <div className="flex items-center justify-between text-[11px] text-slate-400 pt-1">
-                      <span>Acumulado año:</span>
-                      <span className="font-mono font-bold text-amber-300">
-                        {m.cumulativeSavings >= 0 ? `+${formatMoney(m.cumulativeSavings)}€` : `${formatMoney(m.cumulativeSavings)}€`}
-                      </span>
-                    </div>
-                  </div>
-
-                  {/* Hitos Clave del Mes (Pagas Extras, Seguros, etc.) */}
-                  <div className="min-h-[38px] flex flex-wrap gap-1 content-start">
-                    {m.highlights && m.highlights.length > 0 ? (
-                      m.highlights.slice(0, 2).map((h, idx) => (
-                        <span 
-                          key={idx}
-                          className={`px-2 py-0.5 rounded-lg text-[10px] font-bold border flex items-center gap-1 ${
-                            h.type === 'ingreso'
-                              ? 'bg-emerald-500/15 border-emerald-400/30 text-emerald-300'
-                              : 'bg-white/[0.08] border-white/15 text-slate-200'
-                          }`}
-                          title={h.title}
-                        >
-                          <span className="truncate max-w-[125px]">{h.title}</span>
-                        </span>
-                      ))
-                    ) : (
-                      <span className="text-[10px] text-slate-500 italic">
-                        Gastos corrientes habituales
-                      </span>
+                    {/* Hitos completos sin truncar */}
+                    {m.highlights && m.highlights.length > 0 && (
+                      <div className="flex flex-wrap gap-1.5">
+                        {m.highlights.slice(0, 3).map((h, idx) => (
+                          <span
+                            key={`${m.month}-hl-${idx}`}
+                            className={`font-mono text-[10.5px] px-2 py-1 rounded-lg border leading-snug ${
+                              h.type === 'ingreso'
+                                ? 'bg-ochre-soft border-ochre/30 text-ochre font-bold'
+                                : 'bg-recessed border-line text-ink-secondary'
+                            }`}
+                          >
+                            {h.title}
+                          </span>
+                        ))}
+                      </div>
                     )}
                   </div>
 
-                  {/* Botón de Entrada al Mes */}
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onSelectMonth(m.month);
-                    }}
-                    className="w-full py-2.5 px-3 rounded-2xl bg-white/[0.06] hover:bg-white/[0.12] active:scale-95 border border-white/10 hover:border-white/25 text-xs font-bold text-white flex items-center justify-center gap-1.5 transition-all shadow-sm"
-                  >
-                    <span>Ver detalle diario de {m.monthName}</span>
-                    <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-1 transition-transform" />
-                  </button>
-
-                </motion.div>
+                  <div className="pt-2 border-t border-line flex items-center justify-between gap-2 text-xs font-semibold text-ink">
+                    <span className="font-mono text-[11px] text-ink-muted">
+                      Acum. {m.cumulativeSavings >= 0 ? '+' : ''}{formatMoney(m.cumulativeSavings)}€
+                    </span>
+                    <span className="inline-flex items-center gap-1 text-cobalt font-bold whitespace-nowrap">
+                      Ver días <ArrowRight className="w-3.5 h-3.5" />
+                    </span>
+                  </div>
+                </div>
               );
             })}
           </div>
         )}
       </div>
-
     </div>
   );
 }

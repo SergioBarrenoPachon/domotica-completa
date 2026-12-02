@@ -10,7 +10,7 @@ const fetch = async (url, options = {}) => {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    return await window.fetch(url, { ...fetchOpts, signal: controller.signal });
+    return await window.fetch(url, { credentials: 'same-origin', ...fetchOpts, signal: controller.signal });
   } catch (err) {
     if (err?.name === 'AbortError') {
       throw new Error('La petición tardó demasiado. Comprueba el servidor e inténtalo de nuevo.');
@@ -39,6 +39,9 @@ async function parseJsonSafe(response) {
 
 async function readJson(response) {
   const json = await parseJsonSafe(response);
+  if (response.status === 401 && typeof window !== 'undefined' && !String(response.url || '').includes('/api/auth/')) {
+    window.dispatchEvent(new CustomEvent('hogar:auth-expired'));
+  }
   if (!response.ok || json.success === false) {
     throw new Error(json.error || `Error en la petición (${response.status})`);
   }
@@ -310,6 +313,18 @@ export const api = {
     });
     return handleResponse(res);
   },
+  async adjustBankAccountBalance(id, payload) {
+    const res = await fetch(`${BASE_URL}/finance/accounts/${id}/adjust`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    return handleResponse(res);
+  },
+  async getAccountTransfers(limit = 50) {
+    const res = await fetch(`${BASE_URL}/finance/accounts/transfers?limit=${limit}`);
+    return handleResponse(res);
+  },
 
   // LOANS & MORTGAGES
   async getLoans() {
@@ -511,5 +526,52 @@ export const api = {
   },
   getShortcutsWebhookUrl() {
     return `${window.location.origin}/api/finance/shortcuts/gasto`;
+  },
+
+  // ASISTENTE IA (GEMINI)
+  async getAiStatus() {
+    const res = await fetch(`${BASE_URL}/ai/status`);
+    return handleResponse(res);
+  },
+  async sendAiChat(payload) {
+    const res = await fetch(`${BASE_URL}/ai/chat`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+      timeoutMs: 60000
+    });
+    return handleResponse(res);
+  },
+
+  // AUTENTICACIÓN & AUDITORÍA DE SEGURIDAD
+  async getAuthMe() {
+    const res = await fetch(`${BASE_URL}/auth/me`);
+    return handleResponse(res);
+  },
+  async login(payload) {
+    const res = await fetch(`${BASE_URL}/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    return handleResponse(res);
+  },
+  async logout() {
+    const res = await fetch(`${BASE_URL}/auth/logout`, {
+      method: 'POST'
+    });
+    return handleResponse(res);
+  },
+  async changePassword(payload) {
+    const res = await fetch(`${BASE_URL}/auth/change-password`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    return readJson(res);
+  },
+  async getSecurityAudit(limit = 60) {
+    const res = await fetch(`${BASE_URL}/auth/security-audit?limit=${limit}`);
+    return handleResponse(res);
   }
 };

@@ -251,22 +251,22 @@ export default function LoansManager({ api, onRefresh }) {
   return (
     <div className="space-y-5">
       {/* 1. RESUMEN DE DEUDA Y AMORTIZACIÓN */}
-      <div className="atelier-plate rounded-[24px] overflow-hidden grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-line">
-        <div className="p-4 sm:p-5">
-          <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-ink-muted block">
+      <div className="atelier-plate rounded-[24px] overflow-hidden grid grid-cols-1 sm:grid-cols-3 gap-px bg-line">
+        <div className="bg-plate p-3.5 sm:p-5">
+          <span className="font-mono text-[10px] uppercase tracking-[0.12em] text-ink-muted block">
             Capital Pendiente Total
           </span>
-          <p className="font-mono text-2xl sm:text-[26px] font-bold text-ink tabular mt-1">
+          <p className="font-mono text-[clamp(1.1rem,4.5vw,1.55rem)] font-bold text-ink tabular whitespace-nowrap mt-1">
             {formatMoney(summary.totalPending)}€
           </p>
           <span className="text-[11px] text-ink-muted">De {formatMoney(summary.totalInitial)}€ originales</span>
         </div>
 
-        <div className="p-4 sm:p-5">
-          <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-moss font-bold block">
+        <div className="bg-plate p-3.5 sm:p-5">
+          <span className="font-mono text-[10px] uppercase tracking-[0.12em] text-moss font-bold block">
             Amortizado ({summary.pctAmortized}%)
           </span>
-          <p className="font-mono text-2xl sm:text-[26px] font-bold text-moss tabular mt-1">
+          <p className="font-mono text-[clamp(1.1rem,4.5vw,1.55rem)] font-bold text-moss tabular whitespace-nowrap mt-1">
             {formatMoney(summary.totalAmortized)}€
           </p>
           <div className="h-1.5 rounded-full bg-recessed overflow-hidden mt-2">
@@ -274,12 +274,12 @@ export default function LoansManager({ api, onRefresh }) {
           </div>
         </div>
 
-        <div className="p-4 sm:p-5 flex items-center justify-between gap-3">
+        <div className="bg-plate p-3.5 sm:p-5 flex items-center justify-between gap-3">
           <div>
-            <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-ochre font-bold block">
+            <span className="font-mono text-[10px] uppercase tracking-[0.12em] text-ochre font-bold block">
               Cuota Mensual Total
             </span>
-            <p className="font-mono text-2xl sm:text-[26px] font-bold text-ochre tabular mt-1">
+            <p className="font-mono text-[clamp(1.1rem,4.5vw,1.55rem)] font-bold text-ochre tabular whitespace-nowrap mt-1">
               -{formatMoney(summary.totalMonthly)}€
             </p>
             <span className="text-[11px] text-ink-muted">{loans.length} préstamos registrados</span>
@@ -325,7 +325,7 @@ export default function LoansManager({ api, onRefresh }) {
                       </div>
                       <div className="min-w-0">
                         <div className="flex items-center gap-2 flex-wrap">
-                          <h4 className="font-editorial text-2xl text-ink leading-tight truncate">{loan.name}</h4>
+                          <h4 className="font-editorial text-2xl text-ink leading-tight break-words">{loan.name}</h4>
                           <span className={`font-mono text-[10px] uppercase font-bold px-2 py-0.5 rounded-md ${isFamily ? 'bg-moss-soft text-moss' : 'bg-plum-soft text-plum'}`}>
                             {isFamily ? 'Familiar 0%' : `${loan.interestRate || 0}% ${loan.interestType || 'fijo'}`}
                           </span>
@@ -358,13 +358,13 @@ export default function LoansManager({ api, onRefresh }) {
                   </div>
 
                   {/* Barra de progreso de capital */}
-                  <div className="p-4 rounded-2xl bg-recessed/65 border border-line space-y-2.5">
-                    <div className="flex items-baseline justify-between gap-2">
+                  <div className="p-3.5 sm:p-4 rounded-2xl bg-recessed/65 border border-line space-y-2.5">
+                    <div className="flex items-baseline justify-between gap-2 flex-wrap">
                       <div>
                         <span className="font-mono text-[10px] uppercase tracking-wider text-ink-muted block">
                           Pendiente
                         </span>
-                        <span className="font-mono text-2xl font-bold text-ink tabular">
+                        <span className="font-mono text-[clamp(1.15rem,4.5vw,1.5rem)] font-bold text-ink tabular whitespace-nowrap">
                           {formatMoney(pending)}€
                         </span>
                       </div>
@@ -373,7 +373,7 @@ export default function LoansManager({ api, onRefresh }) {
                           <span className="font-mono text-[10px] uppercase tracking-wider text-ochre font-bold block">
                             Cuota mensual
                           </span>
-                          <span className="font-mono text-lg font-bold text-ochre tabular">
+                          <span className="font-mono text-base sm:text-lg font-bold text-ochre tabular whitespace-nowrap">
                             {formatMoney(loan.monthlyPayment)}€
                           </span>
                         </div>

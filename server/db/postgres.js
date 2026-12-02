@@ -32,7 +32,7 @@ class PostgresService {
       this.pool = new Pool({
         connectionString,
         ssl: {
-          rejectUnauthorized: false
+          rejectUnauthorized: process.env.PG_SSL_REJECT_UNAUTHORIZED !== 'false'
         },
         max: 10,
         idleTimeoutMillis: 30000,
@@ -154,6 +154,9 @@ class PostgresService {
           ALTER TABLE prestamos ADD COLUMN IF NOT EXISTS estado VARCHAR(50) DEFAULT 'activo';
           ALTER TABLE transacciones_finanzas ADD COLUMN IF NOT EXISTS tramos JSONB DEFAULT '[]'::jsonb;
           ALTER TABLE transacciones_finanzas ADD COLUMN IF NOT EXISTS pagas_extras JSONB DEFAULT '[]'::jsonb;
+          ALTER TABLE gastos_puntuales ADD COLUMN IF NOT EXISTS account_id VARCHAR(100);
+          ALTER TABLE gastos_puntuales ADD COLUMN IF NOT EXISTS card_id VARCHAR(100);
+          ALTER TABLE gastos_puntuales ADD COLUMN IF NOT EXISTS card_name VARCHAR(150);
 
           -- Tabla relacional de metas de ahorro
           CREATE TABLE IF NOT EXISTS metas_ahorro (
@@ -235,12 +238,12 @@ class PostgresService {
   }
 
   // --- GASTOS PUNTUALES (ATAJOS DE APPLE & AUTOMATISMOS) ---
-  async insertPunctualExpense({ id, titulo, importe, categoria, fecha, metodo_pago, notas, origen }) {
+  async insertPunctualExpense({ id, titulo, importe, categoria, fecha, metodo_pago, notas, origen, account_id, card_id, card_name }) {
     if (!this.pool || !this.isConnected) return null;
     try {
       const res = await this.pool.query(
-        `INSERT INTO gastos_puntuales (id, titulo, importe, categoria, fecha, metodo_pago, notas, origen, creado_en)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, CURRENT_TIMESTAMP)
+        `INSERT INTO gastos_puntuales (id, titulo, importe, categoria, fecha, metodo_pago, notas, origen, account_id, card_id, card_name, creado_en)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, CURRENT_TIMESTAMP)
          ON CONFLICT (id) DO UPDATE SET
            titulo = EXCLUDED.titulo,
            importe = EXCLUDED.importe,
@@ -248,7 +251,10 @@ class PostgresService {
            fecha = EXCLUDED.fecha,
            metodo_pago = EXCLUDED.metodo_pago,
            notas = EXCLUDED.notas,
-           origen = EXCLUDED.origen
+           origen = EXCLUDED.origen,
+           account_id = COALESCE(EXCLUDED.account_id, gastos_puntuales.account_id),
+           card_id = COALESCE(EXCLUDED.card_id, gastos_puntuales.card_id),
+           card_name = COALESCE(EXCLUDED.card_name, gastos_puntuales.card_name)
          RETURNING *`,
         [
           id,
@@ -258,7 +264,10 @@ class PostgresService {
           fecha || getLocalISODate(),
           metodo_pago || 'Tarjeta',
           notas || '',
-          origen || 'atajos_apple'
+          origen || 'atajos_apple',
+          account_id || null,
+          card_id || null,
+          card_name || null
         ]
       );
       return res.rows[0];
@@ -272,7 +281,7 @@ class PostgresService {
     if (!this.pool || !this.isConnected) return [];
     try {
       const res = await this.pool.query(
-        `SELECT id, titulo, importe, categoria, fecha::text, metodo_pago, notas, origen, creado_en 
+        `SELECT id, titulo, importe, categoria, fecha::text, metodo_pago, notas, origen, account_id, card_id, card_name, creado_en 
          FROM gastos_puntuales 
          ORDER BY fecha DESC, creado_en DESC 
          LIMIT $1`,
@@ -296,7 +305,7 @@ class PostgresService {
     }
   }
 
-  async updatePunctualExpense(id, { titulo, importe, categoria, fecha, metodo_pago, notas }) {
+  async updatePunctualExpense(id, { titulo, importe, categoria, fecha, metodo_pago, notas, account_id, card_id, card_name }) {
     if (!this.pool || !this.isConnected) return null;
     try {
       const res = await this.pool.query(
@@ -306,7 +315,10 @@ class PostgresService {
              categoria = COALESCE($4, categoria),
              fecha = COALESCE($5, fecha),
              metodo_pago = COALESCE($6, metodo_pago),
-             notas = COALESCE($7, notas)
+             notas = COALESCE($7, notas),
+             account_id = CASE WHEN $8::varchar IS NOT NULL THEN $8 ELSE account_id END,
+             card_id = CASE WHEN $9::varchar IS NOT NULL THEN $9 ELSE card_id END,
+             card_name = CASE WHEN $10::varchar IS NOT NULL THEN $10 ELSE card_name END
          WHERE id = $1
          RETURNING *`,
         [
@@ -316,7 +328,10 @@ class PostgresService {
           categoria !== undefined ? categoria : null,
           fecha !== undefined ? fecha : null,
           metodo_pago !== undefined ? metodo_pago : null,
-          notas !== undefined ? notas : null
+          notas !== undefined ? notas : null,
+          account_id !== undefined ? account_id : null,
+          card_id !== undefined ? card_id : null,
+          card_name !== undefined ? card_name : null
         ]
       );
       return res.rows[0] || null;
@@ -394,7 +409,16 @@ class PostgresService {
               parseFloat(tx.yearlyIncreasePct) || 0,
               tx.loanId || null,
               tx.notes || '',
-              JSON.stringify({ activeMonths: tx.activeMonths, rateSteps: tx.rateSteps, extraPays: tx.extraPays, accountId: tx.accountId, bank: tx.bank }),
+              JSON.stringify({
+                activeMonths: tx.activeMonths,
+                rateSteps: tx.rateSteps,
+                extraPays: tx.extraPays,
+                accountId: tx.accountId,
+                bank: tx.bank,
+                cardId: tx.cardId,
+                cardName: tx.cardName,
+                paymentMethod: tx.paymentMethod
+              }),
               JSON.stringify(Array.isArray(tx.rateSteps) ? tx.rateSteps : []),
               JSON.stringify(Array.isArray(tx.extraPays) ? tx.extraPays : [])
             ]

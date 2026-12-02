@@ -26,6 +26,7 @@ export default function AdjustMonthModal({
   isOpen,
   onClose,
   item,
+  accounts = [],
   currentMonth,
   formattedMonthLabel,
   onSaved,
@@ -41,6 +42,9 @@ export default function AdjustMonthModal({
   const [monthOfYear, setMonthOfYear] = useState(1);
   const [specificDate, setSpecificDate] = useState('');
   const [notes, setNotes] = useState('');
+  const [accountId, setAccountId] = useState('');
+  const [cardId, setCardId] = useState('');
+  const [localAccounts, setLocalAccounts] = useState(accounts);
   const [saving, setSaving] = useState(false);
   const [categories, setCategories] = useState([]);
   const [showDeleteChoices, setShowDeleteChoices] = useState(false);
@@ -56,14 +60,25 @@ export default function AdjustMonthModal({
       setMonthOfYear(item.monthOfYear || 1);
       setSpecificDate(item.date || (currentMonth ? `${currentMonth}-${String(item.dayOfMonth || 1).padStart(2, '0')}` : ''));
       setNotes(item.notes || item.overrideNotes || '');
+      setAccountId(item.accountId || accounts.find((a) => a.isDefault)?.id || 'acc-sabadell');
+      setCardId(item.cardId || '');
     }
   }, [item, currentMonth]);
+
+  useEffect(() => {
+    if (Array.isArray(accounts) && accounts.length > 0) setLocalAccounts(accounts);
+  }, [accounts]);
 
   useEffect(() => {
     if (isOpen && api?.getFinanceCategories) {
       api.getFinanceCategories().then(cats => {
         if (cats && cats.length > 0) setCategories(cats);
       }).catch(console.error);
+      if ((!accounts || accounts.length === 0) && api?.getBankAccounts) {
+        api.getBankAccounts().then(accs => {
+          if (Array.isArray(accs) && accs.length > 0) setLocalAccounts(accs);
+        }).catch(() => {});
+      }
     }
   }, [isOpen, api]);
 
@@ -131,6 +146,13 @@ export default function AdjustMonthModal({
     setSaving(true);
     try {
       const parsedDay = Math.min(31, Math.max(1, Number(dayOfMonth) || 1));
+      const activeAccs = localAccounts.length > 0 ? localAccounts : accounts;
+      const chosenAcc = activeAccs.find((a) => a.id === accountId);
+      const chosenCard = cardId ? chosenAcc?.cards?.find((c) => c.id === cardId) : null;
+      const computedCardName = chosenCard
+        ? `${chosenCard.name}${chosenCard.last4 && chosenCard.last4 !== 'UpOne' && chosenCard.last4 !== 'Monedero' ? ` ··${chosenCard.last4}` : ''}`
+        : null;
+
       const updates = {
         title: title.trim() || item.title,
         amount: cleanAmount,
@@ -138,6 +160,10 @@ export default function AdjustMonthModal({
         frequency: frequency || item.frequency,
         dayOfMonth: parsedDay,
         monthOfYear: (frequency === 'anual' || frequency === 'semestral' || frequency === 'trimestral') ? (Number(monthOfYear) || 1) : null,
+        accountId: accountId || item.accountId || 'acc-sabadell',
+        bank: chosenAcc?.name || item.bankName || undefined,
+        cardId: chosenCard?.id || null,
+        cardName: computedCardName || chosenAcc?.name || undefined,
         notes: notes.trim()
       };
 
@@ -200,12 +226,23 @@ export default function AdjustMonthModal({
     try {
       const parsedDay = Math.min(31, Math.max(1, Number(dayOfMonth) || 1));
       const formattedStartDate = currentMonth ? `${currentMonth}-${String(parsedDay).padStart(2, '0')}` : undefined;
+      const activeAccs = localAccounts.length > 0 ? localAccounts : accounts;
+      const chosenAcc = activeAccs.find((a) => a.id === accountId);
+      const chosenCard = cardId ? chosenAcc?.cards?.find((c) => c.id === cardId) : null;
+      const computedCardName = chosenCard
+        ? `${chosenCard.name}${chosenCard.last4 && chosenCard.last4 !== 'UpOne' && chosenCard.last4 !== 'Monedero' ? ` ··${chosenCard.last4}` : ''}`
+        : null;
+
       const updates = {
         title: title.trim() || item.title,
         amount: cleanAmount,
         category: category || item.category,
         startDate: formattedStartDate,
         dayOfMonth: parsedDay,
+        accountId: accountId || item.accountId || 'acc-sabadell',
+        bank: chosenAcc?.name || item.bankName || undefined,
+        cardId: chosenCard?.id || null,
+        cardName: computedCardName || chosenAcc?.name || undefined,
         notes: notes.trim()
       };
       await api.updateTransactionRule(item.id, updates);
@@ -224,7 +261,7 @@ export default function AdjustMonthModal({
       onClose={onClose}
       title={`Editar: ${item.title}`}
     >
-      <div className="space-y-4">
+      <div className="atelier-adapt space-y-4">
 
         {/* CABECERA RESUMEN DEL CONCEPTO (iOS 27 HERO CAPSULE) */}
         <div className="p-4 rounded-2xl bg-white/[0.04] backdrop-blur-2xl border border-white/10 flex items-center justify-between gap-3 shadow-inner">
@@ -420,6 +457,54 @@ export default function AdjustMonthModal({
               )}
             </div>
           )}
+
+          {/* CUENTA Y TARJETA */}
+          {(localAccounts.length > 0 || accounts.length > 0) && (() => {
+            const accList = localAccounts.length > 0 ? localAccounts : accounts;
+            const currentAcc = accList.find((a) => a.id === accountId);
+            const accCards = Array.isArray(currentAcc?.cards) ? currentAcc.cards : [];
+            return (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="text-xs text-slate-300 font-semibold block mb-1 font-display">
+                    Cuenta / Monedero
+                  </label>
+                  <select
+                    value={accountId}
+                    onChange={(e) => {
+                      setAccountId(e.target.value);
+                      setCardId('');
+                    }}
+                    className="glass-input rounded-2xl px-3.5 py-2.5 text-white text-sm outline-none w-full"
+                  >
+                    {accList.map((a) => (
+                      <option key={a.id} value={a.id} className="bg-slate-900 text-white">
+                        {a.name} ({Number(a.balance || 0).toFixed(2)}€)
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="text-xs text-slate-300 font-semibold block mb-1 font-display">
+                    Tarjeta asociada
+                  </label>
+                  <select
+                    value={cardId}
+                    onChange={(e) => setCardId(e.target.value)}
+                    className="glass-input rounded-2xl px-3.5 py-2.5 text-white text-sm outline-none w-full"
+                  >
+                    <option value="" className="bg-slate-900 text-white">Cuenta directa / Recibo</option>
+                    {accCards.map((c) => (
+                      <option key={c.id} value={c.id} className="bg-slate-900 text-white">
+                        {c.name}{c.last4 && c.last4 !== 'UpOne' && c.last4 !== 'Monedero' ? ` ··${c.last4}` : ''}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+            );
+          })()}
 
           {/* NOTAS */}
           <div>

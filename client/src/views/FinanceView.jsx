@@ -15,9 +15,12 @@ import {
   X,
   ArrowDownLeft,
   ArrowUpRight,
+  ArrowRightLeft,
   CheckCircle2,
   Sparkles,
-  PieChart as PieChartIcon
+  PieChart as PieChartIcon,
+  Settings2,
+  CreditCard
 } from 'lucide-react';
 import {
   ResponsiveContainer,
@@ -43,6 +46,7 @@ const ExpensesManager = React.lazy(() => import('../components/finance/ExpensesM
 const LoansManager = React.lazy(() => import('../components/finance/LoansManager'));
 const BankCardsCarousel = React.lazy(() => import('../components/finance/BankCardsCarousel'));
 const TransferModal = React.lazy(() => import('../components/finance/TransferModal'));
+const AccountEditorModal = React.lazy(() => import('../components/finance/AccountEditorModal'));
 
 const CHART_PALETTE = [
   'var(--accent-signal)',
@@ -53,7 +57,7 @@ const CHART_PALETTE = [
   '#7A756B'
 ];
 
-function FinanceView({ api, onRefreshDashboard, refreshKey, deepLink = null }) {
+function FinanceView({ api, onRefreshDashboard, refreshKey, deepLink = null, onOpenAi = null }) {
   const [currentMonth, setCurrentMonth] = useState(() => getLocalMonthKey());
   const [monthData, setMonthData] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -66,8 +70,9 @@ function FinanceView({ api, onRefreshDashboard, refreshKey, deepLink = null }) {
   // Selector único plano en Previsión & Cuentas (Calendario por defecto para lectura inmediata)
   const [overviewMode, setOverviewMode] = useState('grid'); // 'grid' | 'feed' | 'year'
 
-  // Filtro de cuenta bancaria y categoría en agenda
+  // Filtro de cuenta bancaria, tarjeta y categoría en agenda
   const [selectedAccountId, setSelectedAccountId] = useState(null);
+  const [selectedCardFilter, setSelectedCardFilter] = useState(null); // null | 'direct' | cardId
   const [agendaTypeFilter, setAgendaTypeFilter] = useState('all'); // 'all' | 'income' | 'expense' | 'pending'
   const [selectedCategoryFilter, setSelectedCategoryFilter] = useState(null);
 
@@ -80,10 +85,12 @@ function FinanceView({ api, onRefreshDashboard, refreshKey, deepLink = null }) {
     title: '',
     frequency: 'mensual',
     dayOfMonth: 1,
-    monthOfYear: 1
+    monthOfYear: 1,
+    accountId: ''
   });
   const [adjustModalItem, setAdjustModalItem] = useState(null);
   const [transferModalOpen, setTransferModalOpen] = useState(false);
+  const [accountEditorState, setAccountEditorState] = useState({ open: false, account: null });
 
   useEffect(() => {
     if (!deepLink?.tab) return;
@@ -186,9 +193,13 @@ function FinanceView({ api, onRefreshDashboard, refreshKey, deepLink = null }) {
     }
   };
 
-  const handleQuickAddTx = async ({ title, amount, type, dayOfMonth, frequency, category }) => {
+  const handleQuickAddTx = async ({ title, amount, type, dayOfMonth, frequency, category, accountId, cardId }) => {
     const isIncome = type === 'ingreso';
     const cleanAmount = parseEuro(amount, 0);
+    const chosenAccId = accountId || selectedAccountId || defaultAccountId;
+    const chosenAcc = accountsSummary.find((a) => a.id === chosenAccId);
+    const chosenCard = cardId && chosenAcc?.cards?.find((c) => c.id === cardId);
+
     await api.addFinanceTransaction({
       title: title.trim(),
       amount: cleanAmount,
@@ -197,6 +208,10 @@ function FinanceView({ api, onRefreshDashboard, refreshKey, deepLink = null }) {
       frequency: frequency || 'puntual',
       dayOfMonth: Number(dayOfMonth) || 1,
       startDate: currentMonth,
+      accountId: chosenAccId,
+      bank: chosenAcc?.name || undefined,
+      cardId: chosenCard?.id || null,
+      cardName: chosenCard ? `${chosenCard.name}${chosenCard.last4 && chosenCard.last4 !== 'UpOne' && chosenCard.last4 !== 'Monedero' ? ` ··${chosenCard.last4}` : ''}` : undefined,
       initialPaid: false
     });
     await loadMonthData(currentMonth);
@@ -205,6 +220,26 @@ function FinanceView({ api, onRefreshDashboard, refreshKey, deepLink = null }) {
 
   const handleUpdateAccountBalance = async (accId, newBalance) => {
     await api.updateBankAccount(accId, { balance: newBalance });
+    await loadMonthData(currentMonth);
+    onRefreshDashboard?.();
+  };
+
+  const handleSaveAccount = async (payload) => {
+    if (payload.id) {
+      await api.updateBankAccount(payload.id, payload);
+    } else {
+      await api.addBankAccount(payload);
+    }
+    await loadMonthData(currentMonth);
+    onRefreshDashboard?.();
+  };
+
+  const handleDeleteAccount = async (accId) => {
+    await api.deleteBankAccount(accId);
+    if (selectedAccountId === accId) {
+      setSelectedAccountId(null);
+      setSelectedCardFilter(null);
+    }
     await loadMonthData(currentMonth);
     onRefreshDashboard?.();
   };
@@ -221,33 +256,101 @@ function FinanceView({ api, onRefreshDashboard, refreshKey, deepLink = null }) {
     return date.toLocaleDateString('es-ES', { month: 'long', year: 'numeric' });
   }, [currentMonth]);
 
-  const totalIncome = monthData?.totalIncome || 0;
-  const totalExpenses = monthData?.totalExpenses || 0;
-  const paidIncome = monthData?.paidIncome || 0;
-  const paidExpenses = monthData?.paidExpenses || 0;
-  const projectedBalance = monthData?.projectedBalance || 0;
-  const pendingExpensesTotal = monthData?.pendingExpensesTotal || 0;
-  const pendingExpensesCount = monthData?.pendingExpensesCount || 0;
   const accountsSummary = monthData?.accountsSummary || [];
-  const categoryList = monthData?.categoryList || [];
-  const dailyCashflowSeries = monthData?.dailyCashflowSeries || [];
+  const monthTransfers = monthData?.monthTransfers || [];
   const defaultAccountId = accountsSummary.find((a) => a.isDefault)?.id || accountsSummary[0]?.id || 'acc-sabadell';
-  const totalCashBalance =
-    monthData?.totalCashBalance ??
-    accountsSummary.reduce((sum, a) => sum + (Number(a.balance) || 0), 0);
+  const selectedAccountObj = accountsSummary.find((a) => a.id === selectedAccountId);
+
+  // Ítems del mes filtrados por cuenta (y por tarjeta si hay una seleccionada) para recalcular Cockpit, Gráficos y Calendario
+  const scopedAccountItems = useMemo(() => {
+    const all = monthData?.items || [];
+    if (!selectedAccountId) return all;
+    let res = all.filter((i) => i.accountId === selectedAccountId || (!i.accountId && selectedAccountId === defaultAccountId));
+    if (selectedCardFilter === 'direct') {
+      res = res.filter((i) => !i.cardId);
+    } else if (selectedCardFilter) {
+      res = res.filter((i) => i.cardId === selectedCardFilter);
+    }
+    return res;
+  }, [monthData, selectedAccountId, selectedCardFilter, defaultAccountId]);
+
+  const scopeMetrics = useMemo(() => {
+    const src = scopedAccountItems;
+    const totalIncome = round2(src.filter((i) => i.type === 'ingreso').reduce((s, i) => s + (Number(i.amount) || 0), 0));
+    const totalExpenses = round2(src.filter((i) => i.type === 'gasto').reduce((s, i) => s + (Number(i.amount) || 0), 0));
+    const paidIncome = round2(src.filter((i) => i.type === 'ingreso' && i.paid).reduce((s, i) => s + (Number(i.amount) || 0), 0));
+    const paidExpenses = round2(src.filter((i) => i.type === 'gasto' && i.paid).reduce((s, i) => s + (Number(i.amount) || 0), 0));
+    const pendingList = src.filter((i) => i.type === 'gasto' && !i.paid);
+    const pendingExpensesTotal = round2(pendingList.reduce((s, i) => s + (Number(i.amount) || 0), 0));
+    const projectedBalance = round2(totalIncome - totalExpenses);
+
+    // Recalcular flujo diario para el ámbito seleccionado
+    const daysInMonth = monthData?.daysInMonth || 30;
+    const byDay = {};
+    for (let d = 1; d <= daysInMonth; d++) byDay[d] = { day: d, income: 0, expenses: 0 };
+    src.forEach((it) => {
+      const d = byDay[it.dayOfMonth];
+      if (!d) return;
+      if (it.type === 'ingreso') d.income = round2(d.income + (Number(it.amount) || 0));
+      else d.expenses = round2(d.expenses + (Number(it.amount) || 0));
+    });
+    let accNet = 0;
+    const dailyCashflowSeries = [];
+    for (let d = 1; d <= daysInMonth; d++) {
+      accNet = round2(accNet + byDay[d].income - byDay[d].expenses);
+      dailyCashflowSeries.push({ day: d, label: `${d}`, income: byDay[d].income, expenses: byDay[d].expenses, netCumulative: accNet });
+    }
+
+    // Recalcular reparto por categorías
+    const catMap = {};
+    src.filter((i) => i.type === 'gasto').forEach((i) => {
+      const k = i.category || 'General';
+      catMap[k] = round2((catMap[k] || 0) + (Number(i.amount) || 0));
+    });
+    const categoryList = Object.entries(catMap)
+      .map(([name, amount]) => ({
+        name,
+        amount,
+        percentage: totalExpenses > 0 ? Math.round((amount / totalExpenses) * 100) : 0
+      }))
+      .sort((a, b) => b.amount - a.amount);
+
+    return {
+      totalIncome,
+      totalExpenses,
+      paidIncome,
+      paidExpenses,
+      projectedBalance,
+      pendingExpensesTotal,
+      pendingExpensesCount: pendingList.length,
+      dailyCashflowSeries,
+      categoryList
+    };
+  }, [scopedAccountItems, monthData]);
+
+  const totalIncome = scopeMetrics.totalIncome;
+  const totalExpenses = scopeMetrics.totalExpenses;
+  const paidIncome = scopeMetrics.paidIncome;
+  const paidExpenses = scopeMetrics.paidExpenses;
+  const projectedBalance = scopeMetrics.projectedBalance;
+  const pendingExpensesTotal = scopeMetrics.pendingExpensesTotal;
+  const pendingExpensesCount = scopeMetrics.pendingExpensesCount;
+  const categoryList = scopeMetrics.categoryList;
+  const dailyCashflowSeries = scopeMetrics.dailyCashflowSeries;
+
+  const totalCashBalance = selectedAccountObj
+    ? round2(selectedAccountObj.balance || 0)
+    : (monthData?.totalCashBalance ?? accountsSummary.reduce((sum, a) => sum + (Number(a.balance) || 0), 0));
 
   const savingsRate = totalIncome > 0 ? Math.round((projectedBalance / totalIncome) * 100) : 0;
 
   const extraPaysThisMonth = useMemo(
-    () => (monthData?.items || []).filter((i) => i.isExtraPay),
-    [monthData]
+    () => scopedAccountItems.filter((i) => i.isExtraPay),
+    [scopedAccountItems]
   );
 
   const filteredItems = useMemo(() => {
-    let items = monthData?.items || [];
-    if (selectedAccountId) {
-      items = items.filter((i) => i.accountId === selectedAccountId || (!i.accountId && selectedAccountId === defaultAccountId));
-    }
+    let items = scopedAccountItems;
     if (selectedCategoryFilter) {
       items = items.filter((i) => i.category === selectedCategoryFilter);
     }
@@ -255,15 +358,19 @@ function FinanceView({ api, onRefreshDashboard, refreshKey, deepLink = null }) {
     if (agendaTypeFilter === 'expense') return items.filter((i) => i.type === 'gasto');
     if (agendaTypeFilter === 'pending') return items.filter((i) => !i.paid);
     return items;
-  }, [monthData, selectedAccountId, defaultAccountId, selectedCategoryFilter, agendaTypeFilter]);
+  }, [scopedAccountItems, selectedCategoryFilter, agendaTypeFilter]);
 
   const upcoming7DaysItems = useMemo(() => {
     const raw = monthData?.upcoming7Days || [];
     if (!selectedAccountId) return raw;
-    return raw.filter((i) => i.accountId === selectedAccountId || (!i.accountId && selectedAccountId === defaultAccountId));
-  }, [monthData, selectedAccountId, defaultAccountId]);
-
-  const selectedAccountObj = accountsSummary.find((a) => a.id === selectedAccountId);
+    return raw.filter((i) => {
+      const sameAcc = i.accountId === selectedAccountId || (!i.accountId && selectedAccountId === defaultAccountId);
+      if (!sameAcc) return false;
+      if (selectedCardFilter === 'direct') return !i.cardId;
+      if (selectedCardFilter) return i.cardId === selectedCardFilter;
+      return true;
+    });
+  }, [monthData, selectedAccountId, selectedCardFilter, defaultAccountId]);
 
   // Datos para el Donut de categorías (agrupando a partir de la 5ª en "Otros")
   const donutData = useMemo(() => {
@@ -322,6 +429,18 @@ function FinanceView({ api, onRefreshDashboard, refreshKey, deepLink = null }) {
             </button>
           </div>
 
+          {onOpenAi && (
+            <button
+              type="button"
+              onClick={onOpenAi}
+              className="min-h-[52px] px-4 rounded-2xl bg-ochre-soft text-ochre border border-ochre/30 hover:opacity-90 font-semibold text-xs sm:text-sm flex items-center gap-1.5 touch-press"
+              title="Abrir Asistente IA con Gemini 3.5 Flash Lite"
+            >
+              <Sparkles className="w-4 h-4 stroke-[2.2]" />
+              <span>IA</span>
+            </button>
+          )}
+
           <button
             type="button"
             onClick={() => {
@@ -377,19 +496,21 @@ function FinanceView({ api, onRefreshDashboard, refreshKey, deepLink = null }) {
         <div className="space-y-5">
           {/* COCKPIT PRINCIPAL: 4 KPIs de Tesorería */}
           <div className="atelier-plate rounded-[24px] overflow-hidden">
-            <div className="p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-line">
+            <div className="p-4 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-line">
               <div>
                 <span className="font-mono text-[10.5px] uppercase tracking-[0.14em] text-ink-muted block">
-                  Liquidez Total ({accountsSummary.length} cuentas)
+                  {selectedAccountObj
+                    ? `Saldo · ${selectedAccountObj.name}${selectedAccountObj.owner ? ` (${selectedAccountObj.owner})` : ''}`
+                    : `Liquidez Total (${accountsSummary.length} cuentas)`}
                 </span>
                 <div className="flex items-baseline gap-3 flex-wrap mt-1">
-                  <p className="font-mono text-3xl sm:text-4xl md:text-[42px] font-bold text-ink tabular tracking-tight">
+                  <p className="font-mono text-[clamp(1.75rem,7vw,2.625rem)] font-bold text-ink tabular whitespace-nowrap tracking-tight">
                     {formatMoney(totalCashBalance)}€
                   </p>
                   {extraPaysThisMonth.length > 0 && (
                     <span className="inline-flex items-center gap-1.5 font-mono text-xs font-bold px-2.5 py-1 rounded-lg bg-ochre-soft text-ochre border border-ochre/30">
-                      <Sparkles className="w-3.5 h-3.5" />
-                      Mes con {extraPaysThisMonth.length} paga{extraPaysThisMonth.length > 1 ? 's' : ''} extra (+{formatMoney(extraPaysThisMonth.reduce((s, e) => s + (Number(e.amount) || 0), 0))}€)
+                      <Sparkles className="w-3.5 h-3.5 flex-shrink-0" />
+                      <span>Mes con {extraPaysThisMonth.length} paga{extraPaysThisMonth.length > 1 ? 's' : ''} extra (+{formatMoney(extraPaysThisMonth.reduce((s, e) => s + (Number(e.amount) || 0), 0))}€)</span>
                     </span>
                   )}
                 </div>
@@ -397,7 +518,7 @@ function FinanceView({ api, onRefreshDashboard, refreshKey, deepLink = null }) {
 
               <div className="flex items-center gap-2 flex-wrap">
                 <span
-                  className={`font-mono text-xs font-bold px-3 py-2 rounded-xl border ${
+                  className={`font-mono text-xs font-bold px-3 py-2 rounded-xl border whitespace-nowrap ${
                     savingsRate >= 20
                       ? 'bg-moss-soft text-moss border-moss/30'
                       : savingsRate >= 0
@@ -408,7 +529,7 @@ function FinanceView({ api, onRefreshDashboard, refreshKey, deepLink = null }) {
                   Ahorro {savingsRate}%
                 </span>
                 <span
-                  className={`font-mono text-xs font-bold px-3 py-2 rounded-xl border ${
+                  className={`font-mono text-xs font-bold px-3 py-2 rounded-xl border whitespace-nowrap ${
                     pendingExpensesCount === 0
                       ? 'bg-moss-soft text-moss border-moss/30'
                       : 'bg-recessed text-ink-secondary border-line'
@@ -419,51 +540,51 @@ function FinanceView({ api, onRefreshDashboard, refreshKey, deepLink = null }) {
               </div>
             </div>
 
-            <div className="grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 divide-x divide-line">
-              <div className="p-4 sm:p-5">
-                <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-moss font-bold flex items-center gap-1">
-                  <ArrowDownLeft className="w-3.5 h-3.5" />
-                  Ingresos Mes
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-px bg-line">
+              <div className="bg-plate p-3.5 sm:p-5">
+                <span className="font-mono text-[10px] uppercase tracking-[0.12em] text-moss font-bold flex items-center gap-1">
+                  <ArrowDownLeft className="w-3.5 h-3.5 flex-shrink-0" />
+                  <span>Ingresos Mes</span>
                 </span>
-                <p className="font-mono text-xl sm:text-2xl font-bold text-moss tabular mt-1">
+                <p className="font-mono text-[clamp(1rem,4.2vw,1.5rem)] font-bold text-moss tabular whitespace-nowrap mt-1">
                   +{formatMoney(totalIncome)}€
                 </p>
-                <span className="font-mono text-[11px] text-ink-muted tabular">
+                <span className="font-mono text-[11px] text-ink-muted tabular whitespace-nowrap block mt-0.5">
                   Cobrado: +{formatMoney(paidIncome)}€
                 </span>
               </div>
 
-              <div className="p-4 sm:p-5">
-                <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-signal font-bold flex items-center gap-1">
-                  <ArrowUpRight className="w-3.5 h-3.5" />
-                  Gastos Mes
+              <div className="bg-plate p-3.5 sm:p-5">
+                <span className="font-mono text-[10px] uppercase tracking-[0.12em] text-signal font-bold flex items-center gap-1">
+                  <ArrowUpRight className="w-3.5 h-3.5 flex-shrink-0" />
+                  <span>Gastos Mes</span>
                 </span>
-                <p className="font-mono text-xl sm:text-2xl font-bold text-signal tabular mt-1">
+                <p className="font-mono text-[clamp(1rem,4.2vw,1.5rem)] font-bold text-signal tabular whitespace-nowrap mt-1">
                   -{formatMoney(totalExpenses)}€
                 </p>
-                <span className="font-mono text-[11px] text-ink-muted tabular">
+                <span className="font-mono text-[11px] text-ink-muted tabular whitespace-nowrap block mt-0.5">
                   Pagado: -{formatMoney(paidExpenses)}€
                 </span>
               </div>
 
-              <div className="p-4 sm:p-5">
-                <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-ochre font-bold block">
+              <div className="bg-plate p-3.5 sm:p-5">
+                <span className="font-mono text-[10px] uppercase tracking-[0.12em] text-ochre font-bold block">
                   Por Cargar
                 </span>
-                <p className="font-mono text-xl sm:text-2xl font-bold text-ochre tabular mt-1">
+                <p className="font-mono text-[clamp(1rem,4.2vw,1.5rem)] font-bold text-ochre tabular whitespace-nowrap mt-1">
                   -{formatMoney(pendingExpensesTotal)}€
                 </p>
-                <span className="text-[11px] text-ink-muted">Recibos pendientes</span>
+                <span className="text-[11px] text-ink-muted block mt-0.5">Recibos pendientes</span>
               </div>
 
-              <div className="p-4 sm:p-5">
-                <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-cobalt font-bold block">
+              <div className="bg-plate p-3.5 sm:p-5">
+                <span className="font-mono text-[10px] uppercase tracking-[0.12em] text-cobalt font-bold block">
                   Balance Neto
                 </span>
-                <p className={`font-mono text-xl sm:text-2xl font-bold tabular mt-1 ${projectedBalance >= 0 ? 'text-moss' : 'text-signal'}`}>
+                <p className={`font-mono text-[clamp(1rem,4.2vw,1.5rem)] font-bold tabular whitespace-nowrap mt-1 ${projectedBalance >= 0 ? 'text-moss' : 'text-signal'}`}>
                   {projectedBalance >= 0 ? `+${formatMoney(projectedBalance)}€` : `${formatMoney(projectedBalance)}€`}
                 </p>
-                <span className="text-[11px] text-ink-muted">Previsión fin de mes</span>
+                <span className="text-[11px] text-ink-muted block mt-0.5">Previsión fin de mes</span>
               </div>
             </div>
           </div>
@@ -571,8 +692,8 @@ function FinanceView({ api, onRefreshDashboard, refreshKey, deepLink = null }) {
                     Sin gastos registrados en {formattedMonthLabel}
                   </div>
                 ) : (
-                  <div className="grid grid-cols-12 gap-2 items-center">
-                    <div className="col-span-5 h-44 relative">
+                  <div className="grid grid-cols-1 sm:grid-cols-12 gap-4 items-center">
+                    <div className="sm:col-span-5 h-44 relative">
                       <ResponsiveContainer width="100%" height="100%">
                         <PieChart>
                           <Pie
@@ -609,7 +730,7 @@ function FinanceView({ api, onRefreshDashboard, refreshKey, deepLink = null }) {
                       </div>
                     </div>
 
-                    <div className="col-span-7 space-y-1.5 max-h-44 overflow-y-auto no-scrollbar">
+                    <div className="sm:col-span-7 space-y-1.5 sm:max-h-48 sm:overflow-y-auto no-scrollbar">
                       {donutData.map((cat, idx) => {
                         const isSelected = selectedCategoryFilter === cat.name;
                         return (
@@ -621,7 +742,7 @@ function FinanceView({ api, onRefreshDashboard, refreshKey, deepLink = null }) {
                               setSelectedCategoryFilter(isSelected ? null : cat.name);
                               setOverviewMode('feed');
                             }}
-                            className={`w-full px-2.5 py-1.5 rounded-lg flex items-center justify-between gap-2 text-xs text-left transition-colors ${
+                            className={`w-full px-2.5 py-2 rounded-xl flex items-center justify-between gap-2 text-xs text-left transition-colors touch-press ${
                               isSelected ? 'bg-signal-soft text-ink font-bold' : 'hover:bg-recessed/70 text-ink-secondary'
                             }`}
                           >
@@ -630,10 +751,10 @@ function FinanceView({ api, onRefreshDashboard, refreshKey, deepLink = null }) {
                                 className="w-2.5 h-2.5 rounded-sm flex-shrink-0"
                                 style={{ backgroundColor: CHART_PALETTE[idx % CHART_PALETTE.length] }}
                               />
-                              <span className="truncate font-medium text-ink">{cat.name}</span>
+                              <span className="font-medium text-ink leading-snug break-words">{cat.name}</span>
                             </span>
-                            <span className="font-mono font-bold text-ink tabular flex-shrink-0">
-                              {cat.percentage}%
+                            <span className="font-mono font-bold text-ink tabular whitespace-nowrap flex-shrink-0">
+                              -{formatMoney(cat.amount)}€ <span className="text-ink-muted font-normal">({cat.percentage}%)</span>
                             </span>
                           </button>
                         );
@@ -650,19 +771,155 @@ function FinanceView({ api, onRefreshDashboard, refreshKey, deepLink = null }) {
             <BankCardsCarousel
               accounts={accountsSummary}
               selectedAccountId={selectedAccountId}
-              onSelectAccount={(accId) => setSelectedAccountId(accId)}
+              onSelectAccount={(accId) => {
+                setSelectedAccountId(accId);
+                setSelectedCardFilter(null);
+              }}
               onOpenTransfer={() => setTransferModalOpen(true)}
               onUpdateAccountBalance={handleUpdateAccountBalance}
+              onOpenAccountEditor={(acc) => setAccountEditorState({ open: true, account: acc })}
             />
           </React.Suspense>
 
-          {/* SELECTOR ÚNICO PLANO: CALENDARIO | AGENDA | EVOLUCIÓN ANUAL */}
+          {/* PANEL TÁCTIL DE CUENTA SELECCIONADA (FILTRO POR TARJETA + ACCIONES RÁPIDAS) */}
+          {selectedAccountObj && (
+            <div className="atelier-plate rounded-[22px] p-4 sm:p-5 space-y-3 border-l-[4px]" style={{ borderLeftColor: selectedAccountObj.color || 'var(--accent-cobalt)' }}>
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-ink-muted block">
+                    Control de cuenta activa
+                  </span>
+                  <h4 className="font-editorial text-2xl text-ink leading-tight">
+                    {selectedAccountObj.name}
+                    {selectedAccountObj.iban ? ` · ${selectedAccountObj.iban}` : ''}
+                  </h4>
+                </div>
+
+                <div className="flex items-center gap-2 flex-wrap">
+                  <button
+                    type="button"
+                    onClick={() => setAccountEditorState({ open: true, account: selectedAccountObj })}
+                    className="min-h-[40px] px-3.5 rounded-xl bg-recessed hover:bg-elevated border border-line text-ink text-xs font-semibold flex items-center gap-1.5 touch-press"
+                  >
+                    <Settings2 className="w-3.5 h-3.5 text-cobalt" />
+                    <span>Editar cuenta / saldo</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setTransferModalOpen(true)}
+                    className="min-h-[40px] px-3.5 rounded-xl bg-recessed hover:bg-elevated border border-line text-ink text-xs font-semibold flex items-center gap-1.5 touch-press"
+                  >
+                    <ArrowRightLeft className="w-3.5 h-3.5 text-moss" />
+                    <span>Traspasar</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAddModalConfig({
+                        mode: 'everyday',
+                        category: selectedAccountObj.type === 'cheque_comida' ? 'Restaurantes & Bares' : 'Alimentación',
+                        type: 'gasto',
+                        title: '',
+                        frequency: 'puntual',
+                        dayOfMonth: new Date().getDate(),
+                        monthOfYear: 1,
+                        accountId: selectedAccountObj.id
+                      });
+                      setAddModalOpen(true);
+                    }}
+                    className="min-h-[40px] px-3.5 rounded-xl bg-ink text-plate text-xs font-semibold flex items-center gap-1.5 touch-press"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Apuntar en {selectedAccountObj.name}</span>
+                  </button>
+                </div>
+              </div>
+
+              {Array.isArray(selectedAccountObj.cards) && selectedAccountObj.cards.length > 0 && (
+                <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedCardFilter(null)}
+                    className={`min-h-[38px] px-3 rounded-xl text-xs font-semibold border flex-shrink-0 touch-press ${
+                      selectedCardFilter === null
+                        ? 'bg-ink text-plate border-ink'
+                        : 'bg-recessed text-ink-secondary border-line'
+                    }`}
+                  >
+                    Toda la cuenta
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedCardFilter('direct')}
+                    className={`min-h-[38px] px-3 rounded-xl text-xs font-semibold border flex-shrink-0 touch-press ${
+                      selectedCardFilter === 'direct'
+                        ? 'bg-ink text-plate border-ink'
+                        : 'bg-recessed text-ink-secondary border-line'
+                    }`}
+                  >
+                    Recibos y nóminas ({formatMoney(selectedAccountObj.directDebitSpent || 0)}€)
+                  </button>
+                  {selectedAccountObj.cards.map((c) => {
+                    const stats = (selectedAccountObj.cardBreakdown || []).find((b) => b.cardId === c.id);
+                    const active = selectedCardFilter === c.id;
+                    return (
+                      <button
+                        key={c.id}
+                        type="button"
+                        onClick={() => setSelectedCardFilter(active ? null : c.id)}
+                        className={`min-h-[38px] px-3 rounded-xl text-xs font-semibold border flex items-center gap-1.5 flex-shrink-0 touch-press ${
+                          active
+                            ? 'bg-signal text-[#FAF8F3] border-signal'
+                            : 'bg-recessed text-ink-secondary border-line hover:text-ink'
+                        }`}
+                      >
+                        <CreditCard className="w-3.5 h-3.5" />
+                        <span>
+                          {c.owner ? `${c.owner} ` : c.name}
+                          {c.last4 && c.last4 !== 'UpOne' && c.last4 !== 'Monedero' ? `··${c.last4}` : ''}
+                        </span>
+                        {stats && (
+                          <span className="font-mono text-[10.5px] opacity-85">
+                            ({stats.count})
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* TRASPASOS Y RECARGAS DEL MES (movimientos internos reales) */}
+          {monthTransfers.length > 0 && (
+            <div className="atelier-plate rounded-[20px] px-4 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+              <div className="flex items-center gap-2">
+                <ArrowRightLeft className="w-4 h-4 text-cobalt flex-shrink-0" />
+                <span className="font-mono text-[10.5px] uppercase tracking-[0.12em] text-ink-muted font-bold">
+                  Traspasos y recargas del mes ({monthTransfers.length})
+                </span>
+              </div>
+              <div className="flex items-center gap-2 flex-wrap">
+                {monthTransfers.slice(0, 4).map((tr) => (
+                  <span
+                    key={tr.id}
+                    className="font-mono text-[11px] px-2.5 py-1 rounded-lg bg-recessed border border-line text-ink-secondary"
+                  >
+                    {tr.date.slice(5)} · <strong className="text-ink">{tr.fromName}</strong> → <strong className="text-ink">{tr.toName}</strong> · <strong className="text-cobalt">{formatMoney(tr.amount)}€</strong>
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* SELECTOR ÚNICO PLANO: POR DÍAS | POR MESES | AGENDA */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="p-1 rounded-2xl bg-recessed border border-line flex items-center gap-1 w-full sm:w-auto overflow-x-auto no-scrollbar">
+            <div className="p-1 rounded-2xl bg-recessed border border-line grid grid-cols-3 sm:flex items-center gap-1 w-full sm:w-auto">
               {[
-                { id: 'grid', label: 'Calendario', icon: CalendarDays },
-                { id: 'feed', label: `Agenda (${filteredItems.length})`, icon: Clock },
-                { id: 'year', label: 'Evolución Anual', icon: BarChart3 }
+                { id: 'grid', label: 'Por Días', icon: CalendarDays },
+                { id: 'year', label: 'Por Meses', icon: BarChart3 },
+                { id: 'feed', label: `Agenda (${filteredItems.length})`, icon: Clock }
               ].map((m) => {
                 const Icon = m.icon;
                 const active = overviewMode === m.id;
@@ -671,11 +928,11 @@ function FinanceView({ api, onRefreshDashboard, refreshKey, deepLink = null }) {
                     key={m.id}
                     type="button"
                     onClick={() => setOverviewMode(m.id)}
-                    className={`min-h-[44px] px-4 rounded-xl text-xs sm:text-sm font-semibold flex items-center justify-center gap-2 flex-1 sm:flex-initial whitespace-nowrap transition-all touch-press ${
+                    className={`min-h-[44px] px-2.5 sm:px-4 rounded-xl text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 sm:gap-2 whitespace-nowrap transition-all touch-press ${
                       active ? 'bg-ink text-plate' : 'text-ink-muted hover:text-ink'
                     }`}
                   >
-                    <Icon className="w-4 h-4" />
+                    <Icon className="w-4 h-4 flex-shrink-0" />
                     <span>{m.label}</span>
                   </button>
                 );
@@ -699,6 +956,7 @@ function FinanceView({ api, onRefreshDashboard, refreshKey, deepLink = null }) {
                   type="button"
                   onClick={() => {
                     setSelectedAccountId(null);
+                    setSelectedCardFilter(null);
                     setSelectedCategoryFilter(null);
                   }}
                   className="min-h-[36px] min-w-[36px] rounded-xl bg-recessed border border-line text-ink-secondary hover:text-ink flex items-center justify-center touch-press"
@@ -710,15 +968,16 @@ function FinanceView({ api, onRefreshDashboard, refreshKey, deepLink = null }) {
             )}
           </div>
 
-          {/* SUB-VISTA CALENDARIO O EVOLUCIÓN ANUAL */}
+          {/* SUB-VISTA CALENDARIO POR DÍAS O POR MESES */}
           {(overviewMode === 'grid' || overviewMode === 'year') && (
-            <div className={overviewMode === 'year' ? 'atelier-adapt' : ''}>
+            <div>
               {monthData ? (
                 <FinanceCalendar
                   api={api}
                   monthData={monthData}
                   currentMonth={currentMonth}
                   selectedAccountId={selectedAccountId}
+                  selectedCardFilter={selectedCardFilter}
                   externalViewMode={overviewMode === 'year' ? 'month' : 'grid'}
                   onSelectMonth={(m) => {
                     setCurrentMonth(m);
@@ -728,6 +987,10 @@ function FinanceView({ api, onRefreshDashboard, refreshKey, deepLink = null }) {
                   onMoveItemDay={handleMoveItemDay}
                   onQuickAddTx={handleQuickAddTx}
                   onEditItem={(item) => setAdjustModalItem(item)}
+                  onSelectCategory={(catName) => {
+                    setSelectedCategoryFilter(catName);
+                    setOverviewMode('feed');
+                  }}
                 />
               ) : (
                 <div className="atelier-plate p-10 rounded-3xl text-center text-sm text-ink-muted animate-pulse">
@@ -799,13 +1062,13 @@ function FinanceView({ api, onRefreshDashboard, refreshKey, deepLink = null }) {
                             <Check className="w-4 h-4 stroke-[3]" />
                           </button>
                           <div className="min-w-0">
-                            <p className="text-sm font-bold text-ink truncate">{item.title}</p>
-                            <p className="font-mono text-[11px] text-ink-muted truncate">
+                            <p className="text-sm font-bold text-ink leading-snug break-words">{item.title}</p>
+                            <p className="font-mono text-[11px] text-ink-muted mt-0.5">
                               Día {item.dayOfMonth} · {item.bankName || item.category}
                             </p>
                           </div>
                         </div>
-                        <span className="font-mono text-sm font-bold text-signal tabular flex-shrink-0">
+                        <span className="font-mono text-sm font-bold text-signal tabular whitespace-nowrap flex-shrink-0">
                           -{formatMoney(item.amount)}€
                         </span>
                       </div>
@@ -855,19 +1118,19 @@ function FinanceView({ api, onRefreshDashboard, refreshKey, deepLink = null }) {
                             <Check className="w-4 h-4 stroke-[3]" />
                           </button>
 
-                          <div className="min-w-0">
+                          <div className="min-w-0 flex-1">
                             <div className="flex items-center gap-2 flex-wrap">
                               {/* NUNCA tachado: siempre 100% nítido y legible */}
-                              <p className="text-sm font-bold text-ink truncate">
+                              <p className="text-sm font-bold text-ink leading-snug break-words">
                                 {item.title}
                               </p>
                               {item.isExtraPay && (
-                                <span className="font-mono text-[9.5px] uppercase font-bold px-1.5 py-0.5 rounded bg-ochre-soft text-ochre">
+                                <span className="font-mono text-[9.5px] uppercase font-bold px-1.5 py-0.5 rounded bg-ochre-soft text-ochre whitespace-nowrap">
                                   Paga Extra
                                 </span>
                               )}
                             </div>
-                            <div className="flex items-center gap-2 text-[11px] text-ink-muted flex-wrap mt-0.5">
+                            <div className="flex items-center gap-x-2 gap-y-0.5 text-[11px] text-ink-muted flex-wrap mt-1">
                               <span className="font-mono tabular">Día {item.dayOfMonth}</span>
                               <span>·</span>
                               <span>{item.category}</span>
@@ -876,6 +1139,7 @@ function FinanceView({ api, onRefreshDashboard, refreshKey, deepLink = null }) {
                                   <span>·</span>
                                   <span className="font-mono text-[10.5px] text-cobalt font-semibold">
                                     {item.bankName}
+                                    {item.cardName && item.cardName !== item.bankName ? ` (${item.cardName})` : ''}
                                   </span>
                                 </>
                               )}
@@ -892,7 +1156,7 @@ function FinanceView({ api, onRefreshDashboard, refreshKey, deepLink = null }) {
                           </div>
                         </div>
 
-                        <span className={`font-mono text-sm sm:text-base font-bold tabular flex-shrink-0 ${isIncome ? 'text-moss' : 'text-signal'}`}>
+                        <span className={`font-mono text-sm sm:text-base font-bold tabular whitespace-nowrap flex-shrink-0 ${isIncome ? 'text-moss' : 'text-signal'}`}>
                           {isIncome ? '+' : '-'}{formatMoney(item.amount)}€
                         </span>
                       </div>
@@ -925,6 +1189,7 @@ function FinanceView({ api, onRefreshDashboard, refreshKey, deepLink = null }) {
           <ExpensesManager
             api={api}
             currentMonth={currentMonth}
+            accounts={accountsSummary}
             initialSubTab={expensesSubTab}
             subTabNonce={expensesSubTabNonce}
             onDataChanged={() => {
@@ -955,6 +1220,7 @@ function FinanceView({ api, onRefreshDashboard, refreshKey, deepLink = null }) {
             isOpen={true}
             onClose={() => setAddModalOpen(false)}
             api={api}
+            accounts={accountsSummary}
             currentMonth={currentMonth}
             initialMode={addModalConfig.mode}
             initialCategory={addModalConfig.category}
@@ -963,6 +1229,7 @@ function FinanceView({ api, onRefreshDashboard, refreshKey, deepLink = null }) {
             initialFrequency={addModalConfig.frequency}
             initialMonthOfYear={addModalConfig.monthOfYear}
             initialDay={addModalConfig.dayOfMonth}
+            initialAccountId={addModalConfig.accountId || selectedAccountId || ''}
             onCreated={() => {
               loadMonthData(currentMonth);
               onRefreshDashboard?.();
@@ -977,6 +1244,7 @@ function FinanceView({ api, onRefreshDashboard, refreshKey, deepLink = null }) {
             isOpen={true}
             onClose={() => setAdjustModalItem(null)}
             item={adjustModalItem}
+            accounts={accountsSummary}
             currentMonth={currentMonth}
             formattedMonthLabel={formattedMonthLabel}
             api={api}
@@ -997,6 +1265,19 @@ function FinanceView({ api, onRefreshDashboard, refreshKey, deepLink = null }) {
             onClose={() => setTransferModalOpen(false)}
             accounts={accountsSummary}
             onTransferSuccess={handleTransferSubmit}
+          />
+        </React.Suspense>
+      )}
+
+      {accountEditorState.open && (
+        <React.Suspense fallback={null}>
+          <AccountEditorModal
+            isOpen={true}
+            onClose={() => setAccountEditorState({ open: false, account: null })}
+            account={accountEditorState.account}
+            accounts={accountsSummary}
+            onSaveAccount={handleSaveAccount}
+            onDeleteAccount={handleDeleteAccount}
           />
         </React.Suspense>
       )}

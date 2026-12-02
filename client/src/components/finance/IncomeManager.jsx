@@ -565,42 +565,42 @@ export default function IncomeManager({ api, currentMonth, onDataChanged }) {
   return (
     <div className="space-y-5">
       {/* 1. CABECERA Y KPIs DE INGRESOS */}
-      <div className="atelier-plate rounded-[24px] overflow-hidden grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 divide-x divide-line">
-        <div className="p-4 sm:p-5">
-          <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-ink-muted block">
+      <div className="atelier-plate rounded-[24px] overflow-hidden grid grid-cols-2 lg:grid-cols-4 gap-px bg-line">
+        <div className="bg-plate p-3.5 sm:p-5">
+          <span className="font-mono text-[10px] uppercase tracking-[0.12em] text-ink-muted block">
             Total Anual ({activeYear})
           </span>
-          <p className="font-mono text-2xl sm:text-[26px] font-bold text-moss tabular mt-1.5">
+          <p className="font-mono text-[clamp(1rem,4.2vw,1.5rem)] font-bold text-moss tabular whitespace-nowrap mt-1">
             {formatMoney(payrollAnalytics.totalAnnual)}€
           </p>
           <span className="text-[11px] text-ink-muted">Base + pagas extra</span>
         </div>
 
-        <div className="p-4 sm:p-5">
-          <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-ink-muted block">
+        <div className="bg-plate p-3.5 sm:p-5">
+          <span className="font-mono text-[10px] uppercase tracking-[0.12em] text-ink-muted block">
             Media Real Prorrateada
           </span>
-          <p className="font-mono text-2xl sm:text-[26px] font-bold text-ink tabular mt-1.5">
+          <p className="font-mono text-[clamp(1rem,4.2vw,1.5rem)] font-bold text-ink tabular whitespace-nowrap mt-1">
             {formatMoney(payrollAnalytics.monthlyProrated)}€
           </p>
           <span className="text-[11px] text-ink-muted">Equivalente mensual (÷12)</span>
         </div>
 
-        <div className="p-4 sm:p-5">
-          <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-ink-muted block">
+        <div className="bg-plate p-3.5 sm:p-5">
+          <span className="font-mono text-[10px] uppercase tracking-[0.12em] text-ink-muted block">
             Base Mensual Fija
           </span>
-          <p className="font-mono text-2xl sm:text-[26px] font-bold text-ink tabular mt-1.5">
+          <p className="font-mono text-[clamp(1rem,4.2vw,1.5rem)] font-bold text-ink tabular whitespace-nowrap mt-1">
             {formatMoney(payrollAnalytics.currentBaseMonth)}€
           </p>
           <span className="text-[11px] text-ink-muted">{recurringIncomes.length} nóminas activas</span>
         </div>
 
-        <div className="p-4 sm:p-5">
-          <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-ochre font-bold block">
+        <div className="bg-plate p-3.5 sm:p-5">
+          <span className="font-mono text-[10px] uppercase tracking-[0.12em] text-ochre font-bold block">
             Pagas Extra / Año
           </span>
-          <p className="font-mono text-2xl sm:text-[26px] font-bold text-ochre tabular mt-1.5">
+          <p className="font-mono text-[clamp(1rem,4.2vw,1.5rem)] font-bold text-ochre tabular whitespace-nowrap mt-1">
             +{formatMoney(payrollAnalytics.annualExtras)}€
           </p>
           <span className="text-[11px] text-ink-muted">{payrollAnalytics.extraCount} pagas programadas</span>

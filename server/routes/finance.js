@@ -146,6 +146,8 @@ router.post('/transactions', (req, res) => {
       loanId,
       accountId,
       bank,
+      cardId,
+      cardName,
       paymentMethod
     } = req.body;
     if (!title || amount === undefined) {
@@ -172,6 +174,8 @@ router.post('/transactions', (req, res) => {
       loanId,
       accountId,
       bank,
+      cardId,
+      cardName,
       paymentMethod
     });
     res.status(201).json({ success: true, data: newTx });
@@ -544,6 +548,27 @@ router.delete('/accounts/:id', (req, res) => {
   try {
     const result = db.deleteBankAccount(req.params.id);
     res.json(result);
+  } catch (error) {
+    res.status(400).json({ success: false, error: error.message });
+  }
+});
+
+// POST /api/finance/accounts/:id/adjust - Ajuste táctil (+/- delta o saldo exacto)
+router.post('/accounts/:id/adjust', (req, res) => {
+  try {
+    const updated = db.adjustBankAccountBalance(req.params.id, req.body);
+    res.json({ success: true, data: updated });
+  } catch (error) {
+    res.status(400).json({ success: false, error: error.message });
+  }
+});
+
+// GET /api/finance/accounts/transfers - Historial de traspasos y recargas entre cuentas
+router.get('/accounts/transfers', (req, res) => {
+  try {
+    const limit = parseInt(req.query.limit, 10) || 50;
+    const transfers = db.getAccountTransfers(limit);
+    res.json({ success: true, data: transfers });
   } catch (error) {
     res.status(500).json({ success: false, error: error.message });
   }

@@ -6,6 +6,8 @@ import {
   ArrowRightLeft,
   ArrowDownLeft,
   ArrowUpRight,
+  ChevronLeft,
+  ChevronRight,
   Sparkles,
   Calendar as CalendarIcon,
   X,
@@ -13,6 +15,7 @@ import {
   Clock
 } from 'lucide-react';
 import Modal from '../Modal';
+import FinanceBreakdownsPanel from './FinanceBreakdownsPanel';
 import { notify } from '../feedback/feedback';
 import { formatMoney, formatCompactMoney } from '../../utils/format';
 
@@ -25,12 +28,14 @@ function FinanceCalendar({
   monthData,
   currentMonth,
   selectedAccountId = null,
+  selectedCardFilter = null,
   externalViewMode = 'grid',
   onSelectMonth,
   onTogglePaid,
   onMoveItemDay,
   onQuickAddTx,
-  onEditItem
+  onEditItem,
+  onSelectCategory = null
 }) {
   const today = new Date();
   const viewMode = externalViewMode || 'grid';
@@ -57,6 +62,7 @@ function FinanceCalendar({
   const [quickTitle, setQuickTitle] = useState('');
   const [quickAmount, setQuickAmount] = useState('');
   const [quickFrequency, setQuickFrequency] = useState('puntual');
+  const [quickAccountId, setQuickAccountId] = useState('');
   const [quickSaving, setQuickSaving] = useState(false);
 
   useEffect(() => {
@@ -86,6 +92,10 @@ function FinanceCalendar({
     if (selectedAccountId && !(item.accountId === selectedAccountId || (!item.accountId && selectedAccountId === defaultAccountId))) {
       return false;
     }
+    if (selectedAccountId && selectedCardFilter) {
+      if (selectedCardFilter === 'direct' && item.cardId) return false;
+      if (selectedCardFilter !== 'direct' && item.cardId !== selectedCardFilter) return false;
+    }
     if (typeFilter === 'income' && item.type !== 'ingreso') return false;
     if (typeFilter === 'expense' && item.type !== 'gasto') return false;
     if (typeFilter === 'pending' && item.paid) return false;
@@ -113,14 +123,18 @@ function FinanceCalendar({
       };
     }
     return res;
-  }, [dailyBreakdown, daysInMonth, selectedAccountId, defaultAccountId, typeFilter]);
+  }, [dailyBreakdown, daysInMonth, selectedAccountId, selectedCardFilter, defaultAccountId, typeFilter]);
+
+  const filteredItemsAll = useMemo(
+    () => rawItems.filter(matchesFilters),
+    [rawItems, selectedAccountId, selectedCardFilter, defaultAccountId, typeFilter]
+  );
 
   const filteredTotals = useMemo(() => {
-    const all = rawItems.filter(matchesFilters);
-    const inc = all.filter((i) => i.type === 'ingreso').reduce((s, i) => s + (Number(i.amount) || 0), 0);
-    const exp = all.filter((i) => i.type === 'gasto').reduce((s, i) => s + (Number(i.amount) || 0), 0);
-    return { count: all.length, inc, exp };
-  }, [rawItems, selectedAccountId, defaultAccountId, typeFilter]);
+    const inc = filteredItemsAll.filter((i) => i.type === 'ingreso').reduce((s, i) => s + (Number(i.amount) || 0), 0);
+    const exp = filteredItemsAll.filter((i) => i.type === 'gasto').reduce((s, i) => s + (Number(i.amount) || 0), 0);
+    return { count: filteredItemsAll.length, inc, exp };
+  }, [filteredItemsAll]);
 
   const isCurrentViewingMonth = today.getFullYear() === year && today.getMonth() + 1 === monthNumber;
   const currentDayNumber = today.getDate();
@@ -189,7 +203,9 @@ function FinanceCalendar({
         amount: cleanAmt,
         type: quickType,
         dayOfMonth: selectedDay,
-        frequency: quickFrequency
+        frequency: quickFrequency,
+        accountId: quickAccountId || selectedAccountId || defaultAccountId,
+        cardId: selectedCardFilter && selectedCardFilter !== 'direct' ? selectedCardFilter : undefined
       });
       setQuickTitle('');
       setQuickAmount('');
@@ -216,7 +232,11 @@ function FinanceCalendar({
         <FinanceYearView
           api={api}
           currentMonth={currentMonth}
+          selectedAccountId={selectedAccountId}
+          selectedCardFilter={selectedCardFilter}
+          accounts={accountsSummary}
           onSelectMonth={(m) => onSelectMonth?.(m)}
+          onEditItem={onEditItem}
         />
       </React.Suspense>
     );
@@ -269,16 +289,16 @@ function FinanceCalendar({
         </div>
       </div>
 
-      {/* Layout Split: Cuadrícula Mensual (izq 8 cols) + Inspector Táctil del Día (der 4 cols) */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
+      {/* Layout Split: Cuadrícula Mensual (7 cols en tablet/desktop) + Inspector Táctil del Día (5 cols) */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
         {/* CUADRÍCULA MENSUAL */}
-        <div className="xl:col-span-8 atelier-plate rounded-[24px] p-3 sm:p-4 space-y-2.5">
+        <div className="lg:col-span-7 xl:col-span-8 atelier-plate rounded-[24px] p-2.5 sm:p-4 space-y-2.5">
           {/* Encabezados días de la semana */}
           <div className="grid grid-cols-7 gap-1 sm:gap-1.5">
             {WEEKDAYS.map((dayName) => (
               <div
                 key={dayName}
-                className="text-center font-mono text-[10.5px] uppercase tracking-[0.12em] text-ink-muted py-1 font-semibold"
+                className="text-center font-mono text-[10px] sm:text-[10.5px] uppercase tracking-[0.08em] sm:tracking-[0.12em] text-ink-muted py-1 font-semibold"
               >
                 {dayName}
               </div>
@@ -288,7 +308,7 @@ function FinanceCalendar({
           {/* Casillas del mes */}
           <div className="grid grid-cols-7 gap-1 sm:gap-1.5">
             {leadingBlanks.map((b) => (
-              <div key={`blank-${b}`} className="min-h-[76px] sm:min-h-[116px] rounded-xl bg-recessed/25" />
+              <div key={`blank-${b}`} className="min-h-[58px] sm:min-h-[112px] rounded-xl bg-recessed/25" />
             ))}
 
             {days.map((dayNum) => {
@@ -320,7 +340,7 @@ function FinanceCalendar({
                     if (dragOverDay === dayNum) setDragOverDay(null);
                   }}
                   onDrop={(e) => handleDropOnDay(e, dayNum)}
-                  className={`relative min-h-[78px] sm:min-h-[118px] p-1.5 sm:p-2 rounded-xl sm:rounded-2xl border flex flex-col justify-between transition-all cursor-pointer select-none ${
+                  className={`relative min-h-[58px] sm:min-h-[114px] p-1 sm:p-2 rounded-xl sm:rounded-2xl border flex flex-col justify-between transition-all cursor-pointer select-none ${
                     isDragOver
                       ? 'bg-ochre-soft border-ochre ring-2 ring-ochre scale-[1.02] z-20'
                       : isSelected
@@ -333,9 +353,9 @@ function FinanceCalendar({
                   }`}
                 >
                   {/* Fila superior: Número de día + estado */}
-                  <div className="flex items-center justify-between gap-1">
+                  <div className="flex items-center justify-between gap-0.5">
                     <span
-                      className={`font-mono text-xs sm:text-[13px] font-bold px-1.5 py-0.5 rounded-md tabular leading-none ${
+                      className={`font-mono text-[11px] sm:text-[13px] font-bold px-1.5 py-0.5 rounded-md tabular leading-none ${
                         isToday
                           ? 'bg-signal text-[#FAF8F3]'
                           : isSelected
@@ -349,29 +369,34 @@ function FinanceCalendar({
                     <div className="flex items-center gap-0.5">
                       {hasExtraPay && (
                         <span
-                          className="w-4 h-4 rounded-md bg-ochre-soft text-ochre flex items-center justify-center"
+                          className="w-3.5 h-3.5 sm:w-4 sm:h-4 rounded-md bg-ochre-soft text-ochre flex items-center justify-center"
                           title="Incluye Paga Extra"
                         >
                           <Sparkles className="w-2.5 h-2.5" />
                         </span>
                       )}
                       {d.allSettled && (
-                        <CheckCircle2 className="w-3.5 h-3.5 text-moss flex-shrink-0" title="Todo liquidado" />
+                        <CheckCircle2 className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-moss flex-shrink-0" title="Todo liquidado" />
                       )}
                     </div>
                   </div>
 
-                  {/* Móvil (<sm): Badges compactos muy legibles (nunca texto cortado) */}
-                  <div className="sm:hidden flex flex-col gap-0.5 mt-1">
-                    {hasIncomes && (
-                      <span className="font-mono text-[9.5px] font-bold px-1 py-0.5 rounded bg-moss-soft text-moss truncate tabular leading-none">
-                        +{formatCompactMoney(d.dayIncome)}
-                      </span>
-                    )}
-                    {hasExpenses && (
-                      <span className="font-mono text-[9.5px] font-bold px-1 py-0.5 rounded bg-signal-soft text-signal truncate tabular leading-none">
-                        -{formatCompactMoney(d.dayExpenses)}
-                      </span>
+                  {/* Móvil (<sm): Indicadores visuales nítidos + contador (cero textos cortados ni números rotos) */}
+                  <div className="sm:hidden flex flex-col gap-1 mt-auto pt-1">
+                    {(hasIncomes || hasExpenses) && (
+                      <>
+                        <div className="flex items-center justify-center gap-1">
+                          {hasIncomes && (
+                            <span className="h-1.5 flex-1 rounded-full bg-moss" title={`Ingresos: +${formatMoney(d.dayIncome)}€`} />
+                          )}
+                          {hasExpenses && (
+                            <span className="h-1.5 flex-1 rounded-full bg-signal" title={`Gastos: -${formatMoney(d.dayExpenses)}€`} />
+                          )}
+                        </div>
+                        <span className="font-mono text-[9px] font-bold text-ink-secondary text-center leading-none tabular">
+                          {d.items.length} {d.items.length === 1 ? 'mov' : 'movs'}
+                        </span>
+                      </>
                     )}
                   </div>
 
@@ -412,7 +437,7 @@ function FinanceCalendar({
                             )}
                             <span className="truncate">{item.title}</span>
                           </span>
-                          <span className={`font-mono font-bold tabular flex-shrink-0 ${isIncome ? 'text-moss' : 'text-signal'}`}>
+                          <span className={`font-mono font-bold tabular whitespace-nowrap flex-shrink-0 ${isIncome ? 'text-moss' : 'text-signal'}`}>
                             {isIncome ? '+' : '-'}{formatCompactMoney(item.amount)}
                           </span>
                         </div>
@@ -426,13 +451,13 @@ function FinanceCalendar({
                     )}
                   </div>
 
-                  {/* Pie de casilla: resumen diario separado + barra de calor */}
+                  {/* Pie de casilla en tablet/escritorio: resumen diario separado */}
                   {(hasIncomes || hasExpenses) && (
                     <div className="hidden sm:flex items-center justify-between gap-1 pt-1 border-t border-line/60 font-mono text-[9.5px] font-bold tabular">
-                      <span className="text-moss truncate">
+                      <span className="text-moss whitespace-nowrap">
                         {hasIncomes ? `+${formatCompactMoney(d.dayIncome)}€` : ''}
                       </span>
-                      <span className="text-signal truncate">
+                      <span className="text-signal whitespace-nowrap">
                         {hasExpenses ? `-${formatCompactMoney(d.dayExpenses)}€` : ''}
                       </span>
                     </div>
@@ -444,49 +469,69 @@ function FinanceCalendar({
         </div>
 
         {/* PANEL INSPECTOR TÁCTIL DEL DÍA SELECCIONADO */}
-        <aside className="xl:col-span-4 atelier-plate rounded-[24px] p-5 space-y-4 xl:sticky xl:top-24">
-          <div className="flex items-start justify-between gap-3 pb-3 border-b border-line">
-            <div>
+        <aside className="lg:col-span-5 xl:col-span-4 atelier-plate rounded-[24px] p-4 sm:p-5 space-y-4 lg:sticky lg:top-24">
+          <div className="flex items-start justify-between gap-2 pb-3 border-b border-line">
+            <div className="min-w-0">
               <span className="font-mono text-[10.5px] uppercase tracking-[0.14em] text-ink-muted block capitalize">
                 {selectedDayWeekday}
               </span>
-              <h3 className="font-editorial text-3xl text-ink leading-none mt-1">
+              <h3 className="font-editorial text-2xl sm:text-3xl text-ink leading-none mt-1">
                 Día {selectedDay} · <span className="capitalize">{formattedMonthLabel.split(' ')[0]}</span>
               </h3>
             </div>
 
-            <button
-              type="button"
-              onClick={() => setShowQuickAdd((prev) => !prev)}
-              className={`min-h-[44px] px-3.5 rounded-xl font-semibold text-xs flex items-center gap-1.5 transition-colors touch-press ${
-                showQuickAdd
-                  ? 'bg-recessed text-ink border border-line-strong'
-                  : 'bg-ink text-plate hover:opacity-90'
-              }`}
-            >
-              {showQuickAdd ? <X className="w-4 h-4" /> : <Plus className="w-4 h-4" />}
-              <span>{showQuickAdd ? 'Cerrar' : 'Añadir'}</span>
-            </button>
+            <div className="flex items-center gap-1.5 flex-shrink-0">
+              <button
+                type="button"
+                onClick={() => setSelectedDay((d) => (d > 1 ? d - 1 : daysInMonth))}
+                className="min-w-[40px] min-h-[42px] rounded-xl bg-recessed hover:bg-elevated border border-line text-ink flex items-center justify-center touch-press"
+                aria-label="Día anterior"
+                title="Día anterior"
+              >
+                <ChevronLeft className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setSelectedDay((d) => (d < daysInMonth ? d + 1 : 1))}
+                className="min-w-[40px] min-h-[42px] rounded-xl bg-recessed hover:bg-elevated border border-line text-ink flex items-center justify-center touch-press"
+                aria-label="Día siguiente"
+                title="Día siguiente"
+              >
+                <ChevronRight className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowQuickAdd((prev) => !prev)}
+                className={`min-h-[42px] px-3 rounded-xl font-semibold text-xs flex items-center gap-1 transition-colors touch-press ${
+                  showQuickAdd
+                    ? 'bg-recessed text-ink border border-line-strong'
+                    : 'bg-ink text-plate hover:opacity-90'
+                }`}
+              >
+                {showQuickAdd ? <X className="w-4 h-4" /> : <Plus className="w-4 h-4" />}
+                <span>{showQuickAdd ? 'Cerrar' : 'Añadir'}</span>
+              </button>
+            </div>
           </div>
 
           {/* Totales del día seleccionado */}
           <div className="grid grid-cols-2 gap-2.5">
             <div className="p-3 rounded-2xl bg-moss-soft border border-moss/25">
               <span className="font-mono text-[10px] uppercase tracking-wider text-moss font-bold flex items-center gap-1">
-                <ArrowDownLeft className="w-3.5 h-3.5" />
+                <ArrowDownLeft className="w-3.5 h-3.5 flex-shrink-0" />
                 Ingresos
               </span>
-              <p className="font-mono text-lg font-bold text-moss tabular mt-0.5">
+              <p className="font-mono text-[clamp(1rem,4vw,1.15rem)] font-bold text-moss tabular whitespace-nowrap mt-0.5">
                 +{formatMoney(selectedDayData.dayIncome)}€
               </p>
             </div>
 
             <div className="p-3 rounded-2xl bg-signal-soft border border-signal/25">
               <span className="font-mono text-[10px] uppercase tracking-wider text-signal font-bold flex items-center gap-1">
-                <ArrowUpRight className="w-3.5 h-3.5" />
+                <ArrowUpRight className="w-3.5 h-3.5 flex-shrink-0" />
                 Gastos
               </span>
-              <p className="font-mono text-lg font-bold text-signal tabular mt-0.5">
+              <p className="font-mono text-[clamp(1rem,4vw,1.15rem)] font-bold text-signal tabular whitespace-nowrap mt-0.5">
                 -{formatMoney(selectedDayData.dayExpenses)}€
               </p>
             </div>
@@ -544,6 +589,20 @@ function FinanceCalendar({
                   <option value="mensual">Mensual</option>
                 </select>
               </div>
+
+              {accountsSummary.length > 0 && (
+                <select
+                  value={quickAccountId || selectedAccountId || defaultAccountId}
+                  onChange={(e) => setQuickAccountId(e.target.value)}
+                  className="w-full min-h-[42px] px-3 rounded-xl atelier-input text-xs font-semibold"
+                >
+                  {accountsSummary.map((a) => (
+                    <option key={a.id} value={a.id}>
+                      {a.name} ({formatMoney(a.balance)}€)
+                    </option>
+                  ))}
+                </select>
+              )}
 
               <button
                 type="submit"
@@ -605,6 +664,15 @@ function FinanceCalendar({
           )}
         </aside>
       </div>
+
+      {/* AGRUPADOS Y DESGLOSES DEL MES (Grupos, Categorías y Cuentas/Tarjetas) */}
+      <FinanceBreakdownsPanel
+        items={filteredItemsAll}
+        accounts={accountsSummary}
+        periodLabel={formattedMonthLabel}
+        onEditItem={onEditItem}
+        onSelectCategory={onSelectCategory}
+      />
 
       {/* MODAL TÁCTIL PARA MOVER UN MOVIMIENTO A OTRO DÍA (CUADRÍCULA 1–31) */}
       <Modal
@@ -687,7 +755,9 @@ function DayMovementCard({ item, onTogglePaid, onEdit, onMove }) {
               {item.bankName && (
                 <>
                   <span>·</span>
-                  <span className="font-mono text-cobalt font-semibold">{item.bankName}</span>
+                  <span className="font-mono text-cobalt font-semibold">
+                    {item.cardName && item.cardName !== item.bankName ? item.cardName : item.bankName}
+                  </span>
                 </>
               )}
               <span>·</span>
@@ -706,7 +776,7 @@ function DayMovementCard({ item, onTogglePaid, onEdit, onMove }) {
           </div>
         </div>
 
-        <span className={`font-mono text-base font-bold tabular flex-shrink-0 ${isIncome ? 'text-moss' : 'text-signal'}`}>
+        <span className={`font-mono text-sm sm:text-base font-bold tabular whitespace-nowrap flex-shrink-0 ${isIncome ? 'text-moss' : 'text-signal'}`}>
           {isIncome ? '+' : '-'}{formatMoney(item.amount)}€
         </span>
       </div>

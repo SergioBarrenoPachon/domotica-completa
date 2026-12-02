@@ -4,11 +4,13 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { api } from './services/api';
 import Header from './components/Header';
 import NavPill from './components/NavPill';
+import LoginScreen from './components/LoginScreen';
 import DashboardView from './views/DashboardView';
 import MealsView from './views/MealsView';
 import FinanceView from './views/FinanceView';
 import DomoticsView from './views/DomoticsView';
 import DocumentsView from './views/DocumentsView';
+const AiAssistantView = React.lazy(() => import('./views/AiAssistantView'));
 import ErrorBoundary from './components/ErrorBoundary';
 import FeedbackHost from './components/feedback/FeedbackHost';
 import { notify } from './components/feedback/feedback';
@@ -18,7 +20,8 @@ const VIEWS = {
   meals: { slug: 'comidas', title: 'Cocina', code: '02' },
   finance: { slug: 'economia', title: 'Economía', code: '03' },
   domotics: { slug: 'domotica', title: 'Domótica', code: '04' },
-  documents: { slug: 'documentos', title: 'Archivo', code: '05' }
+  documents: { slug: 'documentos', title: 'Archivo', code: '05' },
+  ai: { slug: 'ia', title: 'Asistente IA', code: '06' }
 };
 const SLUG_TO_VIEW = Object.fromEntries(Object.entries(VIEWS).map(([id, v]) => [v.slug, id]));
 const APP_TITLE = 'Hogar OS';
@@ -53,6 +56,8 @@ function getInitialTheme() {
 }
 
 export default function App() {
+  const [authChecking, setAuthChecking] = useState(true);
+  const [authUser, setAuthUser] = useState(null);
   const [currentView, setCurrentView] = useState(viewFromHash);
   const [surfaceMode, setSurfaceMode] = useState(getInitialTheme);
   const [dashboardSummary, setDashboardSummary] = useState(null);
@@ -113,6 +118,11 @@ export default function App() {
     if (ok) notify.success('Sistema sincronizado');
   }, [fetchSummary]);
 
+  const handleAiDataMutated = useCallback(() => {
+    fetchSummary({ silent: true });
+    setRefreshKey((prev) => prev + 1);
+  }, [fetchSummary]);
+
   const activateView = useCallback((viewId) => {
     const prev = currentViewRef.current;
     if (prev === viewId) return;
@@ -153,6 +163,34 @@ export default function App() {
   }, [currentView]);
 
   useEffect(() => {
+    let mounted = true;
+    (async () => {
+      try {
+        const res = await api.getAuthMe();
+        if (mounted && res?.authenticated && res?.user) {
+          setAuthUser(res.user);
+        }
+      } catch (_) {
+        if (mounted) setAuthUser(null);
+      } finally {
+        if (mounted) setAuthChecking(false);
+      }
+    })();
+
+    const onExpired = () => {
+      setAuthUser(null);
+      setDashboardSummary(null);
+      notify.warning('Tu sesión ha caducado. Vuelve a iniciar sesión.');
+    };
+    window.addEventListener('hogar:auth-expired', onExpired);
+    return () => {
+      mounted = false;
+      window.removeEventListener('hogar:auth-expired', onExpired);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!authUser) return undefined;
     fetchSummary();
     const handleSync = () => {
       if (document.visibilityState === 'visible' && Date.now() - lastSyncTimeRef.current > 60000) {
@@ -161,7 +199,23 @@ export default function App() {
     };
     document.addEventListener('visibilitychange', handleSync);
     return () => document.removeEventListener('visibilitychange', handleSync);
-  }, [fetchSummary]);
+  }, [authUser, fetchSummary]);
+
+  const handleLoginSuccess = useCallback((user) => {
+    setAuthUser(user);
+    setLoadingSummary(true);
+    setRefreshKey((prev) => prev + 1);
+    notify.success(`Bienvenido, ${user.displayName || user.username}`);
+  }, []);
+
+  const handleLogout = useCallback(async () => {
+    try {
+      await api.logout();
+    } catch (_) {}
+    setAuthUser(null);
+    setDashboardSummary(null);
+    notify.info('Sesión cerrada correctamente');
+  }, []);
 
   const wasOfflineRef = useRef(false);
   useEffect(() => {
@@ -196,6 +250,34 @@ export default function App() {
 
   const paneStyle = (id) => ({ display: currentView === id ? 'block' : 'none' });
 
+  if (authChecking) {
+    return (
+      <div className="min-h-screen atelier-canvas text-ink flex items-center justify-center p-6">
+        <div className="atelier-plate rounded-[24px] px-6 py-5 text-center space-y-2">
+          <div className="w-10 h-10 rounded-xl bg-ink text-plate flex items-center justify-center font-mono text-xs font-bold mx-auto">
+            H·OS
+          </div>
+          <p className="font-mono text-xs text-ink-muted">Verificando sesión segura...</p>
+        </div>
+        <FeedbackHost />
+      </div>
+    );
+  }
+
+  if (!authUser) {
+    return (
+      <>
+        <LoginScreen
+          api={api}
+          onLoginSuccess={handleLoginSuccess}
+          surfaceMode={surfaceMode}
+          onToggleSurfaceMode={handleToggleSurfaceMode}
+        />
+        <FeedbackHost />
+      </>
+    );
+  }
+
   return (
     <div className="min-h-screen atelier-canvas text-ink flex flex-col lg:flex-row selection:bg-signal selection:text-[#FAF8F3] relative">
       <a href="#main-content" className="skip-link">Saltar al contenido</a>
@@ -223,6 +305,9 @@ export default function App() {
           onToggleSurfaceMode={handleToggleSurfaceMode}
           currentViewTitle={VIEWS[currentView]?.title}
           currentViewCode={VIEWS[currentView]?.code}
+          authUser={authUser}
+          onLogout={handleLogout}
+          api={api}
         />
 
         {/* Aviso sin conexión */}
@@ -248,7 +333,7 @@ export default function App() {
         <main
           id="main-content"
           tabIndex={-1}
-          className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 pt-4 sm:pt-6 pb-28 lg:pb-12 relative outline-none"
+          className="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-5 lg:px-8 pt-3.5 sm:pt-6 pb-28 lg:pb-12 relative outline-none"
         >
           <ErrorBoundary onReset={handleManualSync}>
             {visitedTabs.has('dashboard') && (
@@ -282,6 +367,7 @@ export default function App() {
                   onRefreshDashboard={refreshDashboard}
                   refreshKey={refreshKey}
                   deepLink={financeDeepLink}
+                  onOpenAi={() => handleNavigate('ai')}
                 />
               </section>
             )}
@@ -303,6 +389,26 @@ export default function App() {
                   onRefreshDashboard={refreshDashboard}
                   refreshKey={refreshKey}
                 />
+              </section>
+            )}
+
+            {visitedTabs.has('ai') && (
+              <section className="view-pane" style={paneStyle('ai')} aria-label="Asistente IA">
+                <React.Suspense
+                  fallback={
+                    <div className="atelier-plate rounded-[24px] p-8 text-center font-mono text-xs text-ink-muted">
+                      Cargando Asistente IA...
+                    </div>
+                  }
+                >
+                  <AiAssistantView
+                    api={api}
+                    onNavigate={handleNavigate}
+                    onDataMutated={handleAiDataMutated}
+                    refreshKey={refreshKey}
+                    dashboardSummary={dashboardSummary}
+                  />
+                </React.Suspense>
               </section>
             )}
           </ErrorBoundary>

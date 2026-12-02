@@ -28,6 +28,12 @@ export default function TransferModal({
     setToAccountId(fromAccountId);
   };
 
+  const applyShortcut = (fromId, toId, presetConcept) => {
+    if (accounts.some((a) => a.id === fromId)) setFromAccountId(fromId);
+    if (accounts.some((a) => a.id === toId)) setToAccountId(toId);
+    if (presetConcept) setConcept(presetConcept);
+  };
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     const cleanAmount = parseEuro(amount, NaN);
@@ -69,6 +75,30 @@ export default function TransferModal({
       maxWidth="max-w-md"
     >
       <form onSubmit={handleSubmit} className="space-y-4">
+        <div className="flex items-center gap-1.5 flex-wrap">
+          <button
+            type="button"
+            onClick={() => applyShortcut('acc-santander', 'acc-santander-prepago', 'Recarga Tarjeta Prepago')}
+            className="min-h-[36px] px-3 rounded-lg bg-recessed hover:bg-plate border border-line text-[11px] font-semibold text-ink-secondary touch-press"
+          >
+            Santander → Prepago
+          </button>
+          <button
+            type="button"
+            onClick={() => applyShortcut('acc-sabadell', 'acc-santander', 'Traspaso a Santander Sergio')}
+            className="min-h-[36px] px-3 rounded-lg bg-recessed hover:bg-plate border border-line text-[11px] font-semibold text-ink-secondary touch-press"
+          >
+            Sabadell → Santander
+          </button>
+          <button
+            type="button"
+            onClick={() => applyShortcut('acc-sabadell', 'acc-bankinter-irene', 'Traspaso a Bankinter Irene')}
+            className="min-h-[36px] px-3 rounded-lg bg-recessed hover:bg-plate border border-line text-[11px] font-semibold text-ink-secondary touch-press"
+          >
+            Sabadell → Bankinter Irene
+          </button>
+        </div>
+
         <div className="space-y-1.5">
           <label className="font-mono text-[10.5px] uppercase tracking-wider text-ink-muted font-bold block">
             Cuenta de Origen

@@ -19,8 +19,9 @@ const storage = multer.diskStorage({
   },
   filename: function (req, file, cb) {
     const uniqueSuffix = Date.now() + '-' + Math.round(Math.random() * 1E9);
-    const ext = path.extname(file.originalname);
-    cb(null, `${file.fieldname}-${uniqueSuffix}${ext}`);
+    const rawExt = path.extname(file.originalname || '').toLowerCase();
+    const safeExt = ALLOWED_EXTS.has(rawExt) ? rawExt : '.bin';
+    cb(null, `doc-${uniqueSuffix}${safeExt}`);
   }
 });
 

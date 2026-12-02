@@ -57,6 +57,7 @@ export default function AddExpenseModal({
   onClose,
   onCreated,
   api,
+  accounts = [],
   currentMonth,
   initialDay = 1,
   initialType = 'gasto',
@@ -64,7 +65,8 @@ export default function AddExpenseModal({
   initialCategory = '',
   initialTitle = '',
   initialFrequency = 'mensual',
-  initialMonthOfYear
+  initialMonthOfYear,
+  initialAccountId = ''
 }) {
   // Mode: 'recurring' | 'everyday' | 'income'
   const [entryMode, setEntryMode] = useState(initialMode);
@@ -94,6 +96,9 @@ export default function AddExpenseModal({
   const [notes, setNotes] = useState('');
   const [endDate, setEndDate] = useState('');
   const [yearlyIncreasePct, setYearlyIncreasePct] = useState(0);
+  const [accountId, setAccountId] = useState('');
+  const [cardId, setCardId] = useState('');
+  const [localAccounts, setLocalAccounts] = useState(accounts);
 
   // Categories & Groups State
   const [categories, setCategories] = useState([]);
@@ -114,9 +119,22 @@ export default function AddExpenseModal({
       if (initialTitle) setTitle(initialTitle);
       if (initialFrequency) setFrequency(initialFrequency);
       setMonthOfYear(initialMonthOfYear || defaultMonthOfYear);
+      const list = Array.isArray(accounts) && accounts.length > 0 ? accounts : localAccounts;
+      if (Array.isArray(accounts) && accounts.length > 0) setLocalAccounts(accounts);
+      const defId = initialAccountId || list.find((a) => a.isDefault)?.id || list[0]?.id || 'acc-sabadell';
+      setAccountId(defId);
+      setCardId('');
       loadCategories();
+      if ((!list || list.length === 0) && api?.getBankAccounts) {
+        api.getBankAccounts().then((accs) => {
+          if (Array.isArray(accs) && accs.length > 0) {
+            setLocalAccounts(accs);
+            setAccountId(initialAccountId || accs.find((a) => a.isDefault)?.id || accs[0].id);
+          }
+        }).catch(() => {});
+      }
     }
-  }, [isOpen, initialDay, initialMode, initialCategory, initialTitle, initialFrequency, initialMonthOfYear, defaultMonthOfYear]);
+  }, [isOpen, initialDay, initialMode, initialCategory, initialTitle, initialFrequency, initialMonthOfYear, initialAccountId, defaultMonthOfYear]);
 
   const loadCategories = async () => {
     try {
@@ -256,6 +274,13 @@ export default function AddExpenseModal({
         if (!isNaN(dayPart)) finalDay = dayPart;
       }
 
+      const activeAccs = localAccounts.length > 0 ? localAccounts : accounts;
+      const chosenAcc = activeAccs.find((a) => a.id === accountId) || activeAccs[0];
+      const chosenCard = cardId ? chosenAcc?.cards?.find((c) => c.id === cardId) : null;
+      const computedCardName = chosenCard
+        ? `${chosenCard.name}${chosenCard.last4 && chosenCard.last4 !== 'UpOne' && chosenCard.last4 !== 'Monedero' ? ` ··${chosenCard.last4}` : ''}`
+        : null;
+
       await api.addFinanceTransaction({
         title: title.trim(),
         amount: cleanAmount,
@@ -267,6 +292,11 @@ export default function AddExpenseModal({
         startDate: computedStartDate,
         endDate: (!isEveryday && endDate.trim()) ? endDate.trim() : null,
         yearlyIncreasePct: Number(yearlyIncreasePct) || 0,
+        accountId: chosenAcc?.id || accountId || 'acc-sabadell',
+        bank: chosenAcc?.name || undefined,
+        cardId: chosenCard?.id || null,
+        cardName: computedCardName || undefined,
+        paymentMethod: computedCardName || undefined,
         notes: notes.trim(),
         initialPaid: isEveryday ? isPaidImmediately : false
       });
@@ -291,7 +321,7 @@ export default function AddExpenseModal({
       onClose={onClose}
       title="Nuevo Movimiento Financiero"
     >
-      <div className="space-y-5">
+      <div className="atelier-adapt space-y-5">
 
         {/* TOP SELECTOR: 3 MODALIDADES INTUITIVAS (iOS 27 SEGMENTED CONTROLLER) */}
         <div className="p-1.5 bg-white/[0.04] backdrop-blur-2xl rounded-2xl border border-white/10 grid grid-cols-3 gap-1.5 shadow-inner">
@@ -705,6 +735,54 @@ export default function AddExpenseModal({
               </div>
             </div>
           )}
+
+          {/* CUENTA Y TARJETA ASOCIADA */}
+          {(localAccounts.length > 0 || accounts.length > 0) && (() => {
+            const accList = localAccounts.length > 0 ? localAccounts : accounts;
+            const currentAcc = accList.find((a) => a.id === accountId);
+            const accCards = Array.isArray(currentAcc?.cards) ? currentAcc.cards : [];
+            return (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="text-xs text-slate-300 font-semibold block mb-1 font-display">
+                    Cuenta Bancaria / Monedero
+                  </label>
+                  <select
+                    value={accountId}
+                    onChange={(e) => {
+                      setAccountId(e.target.value);
+                      setCardId('');
+                    }}
+                    className="glass-input rounded-2xl px-3.5 py-2.5 text-white text-sm outline-none w-full"
+                  >
+                    {accList.map((a) => (
+                      <option key={a.id} value={a.id} className="bg-slate-900 text-white">
+                        {a.name} ({Number(a.balance || 0).toFixed(2)}€)
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="text-xs text-slate-300 font-semibold block mb-1 font-display">
+                    Tarjeta asociada
+                  </label>
+                  <select
+                    value={cardId}
+                    onChange={(e) => setCardId(e.target.value)}
+                    className="glass-input rounded-2xl px-3.5 py-2.5 text-white text-sm outline-none w-full"
+                  >
+                    <option value="" className="bg-slate-900 text-white">Cuenta directa / Recibo</option>
+                    {accCards.map((c) => (
+                      <option key={c.id} value={c.id} className="bg-slate-900 text-white">
+                        {c.name}{c.last4 && c.last4 !== 'UpOne' && c.last4 !== 'Monedero' ? ` ··${c.last4}` : ''}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+            );
+          })()}
 
           {/* NOTAS OPCIONALES */}
           <div>

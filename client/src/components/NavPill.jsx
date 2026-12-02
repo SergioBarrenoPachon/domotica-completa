@@ -7,7 +7,8 @@ import {
   FolderArchive,
   Sun,
   Moon,
-  Zap
+  Zap,
+  Sparkles
 } from 'lucide-react';
 import { motion } from 'framer-motion';
 
@@ -16,7 +17,8 @@ const NAV_TABS = [
   { id: 'meals', code: '02', label: 'Cocina', icon: UtensilsCrossed },
   { id: 'finance', code: '03', label: 'Economía', icon: Landmark },
   { id: 'domotics', code: '04', label: 'Domótica', icon: Sliders },
-  { id: 'documents', code: '05', label: 'Archivo', icon: FolderArchive }
+  { id: 'documents', code: '05', label: 'Archivo', icon: FolderArchive },
+  { id: 'ai', code: '06', label: 'Asistente IA', mobileLabel: 'IA', icon: Sparkles }
 ];
 
 function NavPillComponent({
@@ -153,7 +155,7 @@ function NavPillComponent({
         aria-label="Navegación principal móvil"
         className="lg:hidden fixed bottom-0 inset-x-0 z-40 px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2 pointer-events-none"
       >
-        <div className="max-w-lg mx-auto pointer-events-auto atelier-chrome rounded-[22px] p-1.5 flex items-center justify-between gap-1">
+        <div className="max-w-lg mx-auto pointer-events-auto atelier-chrome rounded-[22px] p-1 flex items-center justify-between gap-0.5">
           {NAV_TABS.map((tab) => {
             const Icon = tab.icon;
             const isActive = currentView === tab.id;
@@ -166,7 +168,7 @@ function NavPillComponent({
                 onClick={() => onChangeView(tab.id)}
                 aria-current={isActive ? 'page' : undefined}
                 aria-label={tab.label}
-                className={`relative flex-1 min-h-[56px] rounded-2xl flex flex-col items-center justify-center gap-0.5 transition-colors touch-press ${
+                className={`relative flex-1 min-w-0 min-h-[54px] px-1 rounded-2xl flex flex-col items-center justify-center gap-0.5 transition-colors touch-press ${
                   isActive ? 'text-ink' : 'text-ink-muted hover:text-ink'
                 }`}
               >
@@ -193,8 +195,8 @@ function NavPillComponent({
                   )}
                 </div>
 
-                <span className={`relative z-10 text-[10.5px] leading-tight ${isActive ? 'font-bold text-ink' : 'font-medium text-ink-muted'}`}>
-                  {tab.label}
+                <span className={`relative z-10 text-[10px] leading-tight whitespace-nowrap ${isActive ? 'font-bold text-ink' : 'font-medium text-ink-muted'}`}>
+                  {tab.mobileLabel || tab.label}
                 </span>
               </button>
             );

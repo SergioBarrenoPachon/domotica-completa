@@ -3,8 +3,12 @@ import {
   Landmark,
   CreditCard,
   ShieldCheck,
+  Wallet,
+  Utensils,
   ArrowRightLeft,
   Edit2,
+  Settings2,
+  Plus,
   Check,
   X,
   Layers
@@ -17,7 +21,8 @@ export default function BankCardsCarousel({
   selectedAccountId = null,
   onSelectAccount,
   onOpenTransfer,
-  onUpdateAccountBalance
+  onUpdateAccountBalance,
+  onOpenAccountEditor
 }) {
   const [editingAccountId, setEditingAccountId] = useState(null);
   const [newBalanceInput, setNewBalanceInput] = useState('');
@@ -25,7 +30,7 @@ export default function BankCardsCarousel({
   const handleStartEdit = (acc, e) => {
     e.stopPropagation();
     setEditingAccountId(acc.id);
-    setNewBalanceInput(String(acc.balance || 0));
+    setNewBalanceInput(String(acc.balance ?? 0));
   };
 
   const handleSaveBalance = async (accId, e) => {
@@ -55,6 +60,8 @@ export default function BankCardsCarousel({
     switch (iconName) {
       case 'Landmark': return <Landmark className="w-4 h-4" />;
       case 'ShieldCheck': return <ShieldCheck className="w-4 h-4" />;
+      case 'Wallet': return <Wallet className="w-4 h-4" />;
+      case 'Utensils': return <Utensils className="w-4 h-4" />;
       default: return <CreditCard className="w-4 h-4" />;
     }
   };
@@ -64,10 +71,10 @@ export default function BankCardsCarousel({
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
         <div>
           <span className="font-mono text-[10.5px] uppercase tracking-[0.14em] text-ink-muted block">
-            Cuentas Bancarias
+            Cuentas y Tarjetas ({accounts.length})
           </span>
           <p className="text-xs text-ink-secondary">
-            Toca una cuenta para filtrar sus recibos o ajusta el saldo real.
+            Toca una cuenta para ver sus movimientos y tarjetas, o ajusta su saldo real en 1 toque.
           </p>
         </div>
 
@@ -93,6 +100,17 @@ export default function BankCardsCarousel({
               <span>Traspaso</span>
             </button>
           )}
+
+          {onOpenAccountEditor && (
+            <button
+              type="button"
+              onClick={() => onOpenAccountEditor(null)}
+              className="min-h-[42px] px-3.5 rounded-xl bg-ink text-plate hover:opacity-90 text-xs font-semibold flex items-center gap-1.5 touch-press"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>Nueva cuenta</span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -100,6 +118,7 @@ export default function BankCardsCarousel({
         {accounts.map((acc) => {
           const isSelected = selectedAccountId === acc.id;
           const isEditing = editingAccountId === acc.id;
+          const cardBreakdown = Array.isArray(acc.cardBreakdown) ? acc.cardBreakdown : [];
 
           return (
             <div
@@ -113,7 +132,7 @@ export default function BankCardsCarousel({
                   onSelectAccount(isSelected ? null : acc.id);
                 }
               }}
-              className={`relative cursor-pointer rounded-[22px] p-5 border transition-all flex flex-col justify-between gap-4 touch-press ${
+              className={`relative cursor-pointer rounded-[22px] p-5 border transition-all flex flex-col justify-between gap-3.5 touch-press ${
                 isSelected
                   ? 'bg-ink text-plate border-ink shadow-elevated'
                   : 'atelier-plate text-ink hover:border-line-strong'
@@ -139,26 +158,45 @@ export default function BankCardsCarousel({
                     {getAccountIcon(acc.icon)}
                   </div>
                   <div className="min-w-0">
-                    <h4 className="text-sm font-bold truncate">{acc.name}</h4>
-                    {acc.iban && (
-                      <p className={`font-mono text-[10.5px] truncate ${isSelected ? 'opacity-70' : 'text-ink-muted'}`}>
-                        {acc.iban}
-                      </p>
-                    )}
+                    <h4 className="text-sm sm:text-[15px] font-bold leading-snug break-words">{acc.name}</h4>
+                    <p className={`font-mono text-[10.5px] leading-snug break-all mt-0.5 ${isSelected ? 'opacity-75' : 'text-ink-muted'}`}>
+                      {[acc.owner, acc.iban].filter(Boolean).join(' · ') || acc.bank}
+                    </p>
                   </div>
                 </div>
 
-                {isSelected ? (
-                  <span className="font-mono text-[10px] uppercase tracking-wider px-2 py-0.5 rounded-md bg-signal text-[#FAF8F3] font-bold flex-shrink-0">
-                    Filtro
-                  </span>
-                ) : (
-                  acc.tag && (
-                    <span className="font-mono text-[10px] px-2 py-0.5 rounded-md bg-recessed text-ink-muted border border-line truncate max-w-[130px]">
-                      {acc.tag}
+                <div className="flex items-center gap-1 flex-shrink-0">
+                  {isSelected ? (
+                    <span className="font-mono text-[10px] uppercase tracking-wider px-2 py-0.5 rounded-md bg-signal text-[#FAF8F3] font-bold">
+                      Filtro
                     </span>
-                  )
-                )}
+                  ) : (
+                    acc.tag && (
+                      <span className="hidden sm:inline-block font-mono text-[10px] px-2 py-0.5 rounded-md bg-recessed text-ink-muted border border-line">
+                        {acc.tag}
+                      </span>
+                    )
+                  )}
+
+                  {onOpenAccountEditor && (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onOpenAccountEditor(acc);
+                      }}
+                      className={`min-w-[34px] min-h-[34px] rounded-lg flex items-center justify-center transition-colors ${
+                        isSelected
+                          ? 'text-plate/80 hover:bg-plate/15'
+                          : 'text-ink-muted hover:text-ink hover:bg-recessed'
+                      }`}
+                      title={`Configurar ${acc.name} y sus tarjetas`}
+                      aria-label={`Configurar ${acc.name}`}
+                    >
+                      <Settings2 className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
               </div>
 
               {/* Saldo real + edición táctil */}
@@ -213,17 +251,17 @@ export default function BankCardsCarousel({
                   </div>
                 ) : (
                   <div className="flex items-baseline justify-between gap-2 mt-1 flex-wrap">
-                    <span className="font-mono text-2xl sm:text-[26px] font-bold tabular tracking-tight">
+                    <span className="font-mono text-[clamp(1.25rem,5vw,1.625rem)] font-bold tabular whitespace-nowrap tracking-tight">
                       {formatMoney(acc.balance)}€
                     </span>
                     <div className="flex items-center gap-2 font-mono text-[11px] font-bold tabular">
                       {acc.monthPendingIncome > 0 && (
-                        <span className={isSelected ? 'text-plate/90' : 'text-moss'} title="Ingresos pendientes en esta cuenta">
+                        <span className={`${isSelected ? 'text-plate/90' : 'text-moss'} whitespace-nowrap`} title="Ingresos pendientes en esta cuenta">
                           +{formatMoney(acc.monthPendingIncome)}€
                         </span>
                       )}
                       {acc.monthPendingExpenses > 0 && (
-                        <span className="text-ochre" title="Recibos pendientes en esta cuenta">
+                        <span className="text-ochre whitespace-nowrap" title="Recibos pendientes en esta cuenta">
                           -{formatMoney(acc.monthPendingExpenses)}€
                         </span>
                       )}
@@ -242,18 +280,30 @@ export default function BankCardsCarousel({
 
                 {Array.isArray(acc.cards) && acc.cards.length > 0 && (
                   <div className={`mt-3 pt-2.5 border-t flex items-center gap-1.5 flex-wrap ${isSelected ? 'border-plate/15' : 'border-line'}`}>
-                    {acc.cards.map((card) => (
-                      <span
-                        key={card.id || card.last4}
-                        className={`font-mono text-[10px] px-2 py-0.5 rounded-md border ${
-                          isSelected
-                            ? 'bg-plate/10 border-plate/20 text-plate'
-                            : 'bg-recessed border-line text-ink-secondary'
-                        }`}
-                      >
-                        {card.name} ··{card.last4}
-                      </span>
-                    ))}
+                    {acc.cards.map((card) => {
+                      const stats = cardBreakdown.find((b) => b.cardId === card.id);
+                      const hasSpecialLast4 = card.last4 === 'UpOne' || card.last4 === 'Monedero';
+                      return (
+                        <span
+                          key={card.id || card.last4}
+                          className={`font-mono text-[10px] px-2 py-0.5 rounded-md border flex items-center gap-1 ${
+                            isSelected
+                              ? 'bg-plate/10 border-plate/20 text-plate'
+                              : 'bg-recessed border-line text-ink-secondary'
+                          }`}
+                        >
+                          <span>
+                            {card.owner ? `${card.owner} ` : `${card.name} `}
+                            {!hasSpecialLast4 && card.last4 ? `··${card.last4}` : ''}
+                          </span>
+                          {stats && stats.spent > 0 && (
+                            <strong className={isSelected ? 'text-plate' : 'text-signal'}>
+                              -{formatMoney(stats.spent)}€
+                            </strong>
+                          )}
+                        </span>
+                      );
+                    })}
                   </div>
                 )}
               </div>

@@ -87,6 +87,7 @@ function describeFrequency(exp) {
 export default function ExpensesManager({
   api,
   currentMonth,
+  accounts = [],
   onDataChanged,
   initialSubTab = 'all',
   subTabNonce = 0
@@ -95,15 +96,19 @@ export default function ExpensesManager({
   const [recurringExpenses, setRecurringExpenses] = useState([]);
   const [punctualExpenses, setPunctualExpenses] = useState([]);
   const [categories, setCategories] = useState([]);
+  const [bankAccounts, setBankAccounts] = useState(accounts);
   const [loading, setLoading] = useState(true);
 
   const [searchQuery, setSearchQuery] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('all');
+  const [accountFilter, setAccountFilter] = useState('all');
 
   // Apunte rápido en 1 línea
   const [quickTitle, setQuickTitle] = useState('');
   const [quickAmount, setQuickAmount] = useState('');
   const [quickCategory, setQuickCategory] = useState('Alimentación');
+  const [quickAccountId, setQuickAccountId] = useState('acc-santander-prepago');
+  const [quickCardId, setQuickCardId] = useState('');
   const [quickSaving, setQuickSaving] = useState(false);
 
   // Modal unificado crear/editar gasto
@@ -120,6 +125,8 @@ export default function ExpensesManager({
     monthOfYear: 1,
     startDate: getLocalISODate().slice(0, 7),
     date: getLocalISODate(),
+    accountId: 'acc-sabadell',
+    cardId: '',
     paymentMethod: 'Apple Pay',
     notes: '',
     activeMonths: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
@@ -145,17 +152,25 @@ export default function ExpensesManager({
   }, [initialSubTab, subTabNonce]);
 
   useEffect(() => {
+    if (Array.isArray(accounts) && accounts.length > 0) setBankAccounts(accounts);
+  }, [accounts]);
+
+  useEffect(() => {
     loadAllExpenses();
   }, [currentMonth]);
 
   const loadAllExpenses = async () => {
     try {
       setLoading(true);
-      const [allTx, punctualRes, allCats] = await Promise.all([
+      const [allTx, punctualRes, allCats, allAccs] = await Promise.all([
         api.getFinanceTransactions ? api.getFinanceTransactions() : [],
         api.getPunctualExpenses ? api.getPunctualExpenses(300) : [],
-        api.getFinanceCategories ? api.getFinanceCategories() : []
+        api.getFinanceCategories ? api.getFinanceCategories() : [],
+        api.getBankAccounts ? api.getBankAccounts() : accounts
       ]);
+      if (Array.isArray(allAccs) && allAccs.length > 0) {
+        setBankAccounts(allAccs);
+      }
 
       const isLoan = (t) => {
         if (t.loanId) return true;
@@ -177,6 +192,9 @@ export default function ExpensesManager({
           categoria: t.category || 'Gastos Puntuales',
           fecha: t.startDate || (t.createdAt ? t.createdAt.slice(0, 10) : ''),
           metodo_pago: t.paymentMethod || 'Manual',
+          accountId: t.accountId || 'acc-sabadell',
+          cardId: t.cardId || null,
+          cardName: t.cardName || t.bank || null,
           notas: t.notes || '',
           origen: t.source || 'app_manual'
         }));
@@ -207,19 +225,28 @@ export default function ExpensesManager({
     return Array.from(set);
   }, [categories, recurringExpenses, punctualExpenses]);
 
+  const accountById = useMemo(() => new Map(bankAccounts.map((a) => [a.id, a])), [bankAccounts]);
+
   const metrics = useMemo(() => {
-    const recurringMonthlyAvg = round2(recurringExpenses.reduce((s, r) => s + monthlyEquivalent(r), 0));
+    const recScoped = accountFilter === 'all'
+      ? recurringExpenses
+      : recurringExpenses.filter((e) => (e.accountId || 'acc-sabadell') === accountFilter);
+    const punScoped = accountFilter === 'all'
+      ? punctualExpenses
+      : punctualExpenses.filter((p) => (p.accountId || p.account_id || 'acc-upone') === accountFilter);
+
+    const recurringMonthlyAvg = round2(recScoped.reduce((s, r) => s + monthlyEquivalent(r), 0));
     const punctualThisMonth = round2(
-      punctualExpenses
+      punScoped
         .filter((p) => (p.fecha || '').startsWith(currentMonth || ''))
         .reduce((s, p) => s + parseEuro(p.importe, 0), 0)
     );
-    const punctualThisMonthCount = punctualExpenses.filter((p) => (p.fecha || '').startsWith(currentMonth || '')).length;
-    const totalPunctualAll = round2(punctualExpenses.reduce((s, p) => s + parseEuro(p.importe, 0), 0));
+    const punctualThisMonthCount = punScoped.filter((p) => (p.fecha || '').startsWith(currentMonth || '')).length;
+    const totalPunctualAll = round2(punScoped.reduce((s, p) => s + parseEuro(p.importe, 0), 0));
 
     // Top categorías de tickets puntuales (para el gráfico de barras)
     const catMap = {};
-    punctualExpenses.forEach((p) => {
+    punScoped.forEach((p) => {
       const k = p.categoria || 'Gastos Puntuales';
       catMap[k] = round2((catMap[k] || 0) + parseEuro(p.importe, 0));
     });
@@ -235,12 +262,13 @@ export default function ExpensesManager({
       totalEstimated: round2(recurringMonthlyAvg + punctualThisMonth),
       topCategories
     };
-  }, [recurringExpenses, punctualExpenses, currentMonth]);
+  }, [recurringExpenses, punctualExpenses, currentMonth, accountFilter]);
 
   const q = searchQuery.trim().toLowerCase();
 
   const filteredRecurring = useMemo(() => {
     return recurringExpenses.filter((e) => {
+      if (accountFilter !== 'all' && (e.accountId || 'acc-sabadell') !== accountFilter) return false;
       if (categoryFilter !== 'all' && e.category !== categoryFilter) return false;
       if (!q) return true;
       return (
@@ -249,44 +277,61 @@ export default function ExpensesManager({
         (e.notes || '').toLowerCase().includes(q)
       );
     });
-  }, [recurringExpenses, categoryFilter, q]);
+  }, [recurringExpenses, accountFilter, categoryFilter, q]);
 
   const filteredPunctual = useMemo(() => {
     return punctualExpenses.filter((p) => {
+      const pAcc = p.accountId || p.account_id || 'acc-upone';
+      if (accountFilter !== 'all' && pAcc !== accountFilter) return false;
       if (categoryFilter !== 'all' && (p.categoria || 'Gastos Puntuales') !== categoryFilter) return false;
       if (!q) return true;
       return (
         (p.titulo || '').toLowerCase().includes(q) ||
         (p.categoria || '').toLowerCase().includes(q) ||
+        (p.cardName || p.card_name || '').toLowerCase().includes(q) ||
         (p.notas || '').toLowerCase().includes(q)
       );
     });
-  }, [punctualExpenses, categoryFilter, q]);
+  }, [punctualExpenses, accountFilter, categoryFilter, q]);
 
   const unifiedAll = useMemo(() => {
-    const rec = filteredRecurring.map((r) => ({
-      id: r.id,
-      kind: 'recurring',
-      raw: r,
-      title: r.title,
-      amount: parseEuro(r.amount, 0),
-      category: r.category || 'General',
-      meta: describeFrequency(r),
-      active: r.active !== false
-    }));
-    const pun = filteredPunctual.map((p) => ({
-      id: p.id,
-      kind: 'punctual',
-      raw: p,
-      title: p.titulo,
-      amount: parseEuro(p.importe, 0),
-      category: p.categoria || 'Gastos Puntuales',
-      meta: `${p.fecha || '—'}${p.metodo_pago ? ` · ${p.metodo_pago}` : ''}`,
-      isApplePay: (p.origen || '').includes('apple') || (p.metodo_pago || '').toLowerCase().includes('apple'),
-      active: true
-    }));
+    const rec = filteredRecurring.map((r) => {
+      const acc = accountById.get(r.accountId || 'acc-sabadell');
+      return {
+        id: r.id,
+        kind: 'recurring',
+        raw: r,
+        title: r.title,
+        amount: parseEuro(r.amount, 0),
+        category: r.category || 'General',
+        accountName: acc?.name || r.bank || 'Banco Sabadell',
+        accountColor: acc?.color || '#0084C9',
+        cardLabel: r.cardName || '',
+        meta: describeFrequency(r),
+        active: r.active !== false
+      };
+    });
+    const pun = filteredPunctual.map((p) => {
+      const accId = p.accountId || p.account_id || 'acc-upone';
+      const acc = accountById.get(accId);
+      const cardLabel = p.cardName || p.card_name || '';
+      return {
+        id: p.id,
+        kind: 'punctual',
+        raw: p,
+        title: p.titulo,
+        amount: parseEuro(p.importe, 0),
+        category: p.categoria || 'Gastos Puntuales',
+        accountName: acc?.name || p.bankName || 'UpOne',
+        accountColor: acc?.color || '#1B6B4B',
+        cardLabel,
+        meta: `${p.fecha || '—'}${cardLabel ? ` · ${cardLabel}` : p.metodo_pago ? ` · ${p.metodo_pago}` : ''}`,
+        isApplePay: (p.origen || '').includes('apple') || (p.metodo_pago || '').toLowerCase().includes('apple'),
+        active: true
+      };
+    });
     return [...rec, ...pun];
-  }, [filteredRecurring, filteredPunctual]);
+  }, [filteredRecurring, filteredPunctual, accountById]);
 
   // --- HANDLERS ---
   const handleQuickAddPunctual = async (e) => {
@@ -298,17 +343,22 @@ export default function ExpensesManager({
     }
     try {
       setQuickSaving(true);
+      const qAcc = accountById.get(quickAccountId);
+      const qCard = qAcc?.cards?.find((c) => c.id === quickCardId) || qAcc?.cards?.[0] || null;
       await api.addPunctualExpense({
         titulo: quickTitle.trim(),
         importe: amt,
         categoria: quickCategory,
         fecha: getLocalISODate(),
-        metodo_pago: 'Apple Pay',
+        accountId: quickAccountId || 'acc-santander-prepago',
+        cardId: qCard?.id || null,
+        cardName: qCard ? `${qCard.name}${qCard.last4 && qCard.last4 !== 'UpOne' && qCard.last4 !== 'Monedero' ? ` ··${qCard.last4}` : ''}` : qAcc?.name || 'Apple Pay',
+        metodo_pago: qCard ? `${qCard.name} (Apple Pay)` : (qAcc?.name || 'Apple Pay'),
         origen: 'app_rapido'
       });
       setQuickTitle('');
       setQuickAmount('');
-      notify.success(`Gasto de ${formatMoney(amt)}€ registrado`);
+      notify.success(`Gasto de ${formatMoney(amt)}€ cargado en ${qAcc?.name || 'cuenta'}`);
       await loadAllExpenses();
       onDataChanged?.();
     } catch (err) {
@@ -322,6 +372,8 @@ export default function ExpensesManager({
     setModalMode('create');
     setExpenseKind(kind);
     setEditingItem(null);
+    const defaultAccId = accountFilter !== 'all' ? accountFilter : (kind === 'recurring' ? 'acc-sabadell' : 'acc-santander-prepago');
+    const acc = accountById.get(defaultAccId);
     setForm({
       title: '',
       amount: '',
@@ -331,7 +383,9 @@ export default function ExpensesManager({
       monthOfYear: new Date().getMonth() + 1,
       startDate: currentMonth || getLocalISODate().slice(0, 7),
       date: getLocalISODate(),
-      paymentMethod: 'Apple Pay',
+      accountId: defaultAccId,
+      cardId: acc?.cards?.[0]?.id || '',
+      paymentMethod: acc?.cards?.[0]?.name || 'Apple Pay',
       notes: '',
       activeMonths: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
       customMonthsEnabled: false
@@ -353,7 +407,9 @@ export default function ExpensesManager({
       monthOfYear: exp.monthOfYear || 1,
       startDate: (exp.startDate || '').slice(0, 7) || currentMonth,
       date: getLocalISODate(),
-      paymentMethod: exp.paymentMethod || 'Tarjeta',
+      accountId: exp.accountId || 'acc-sabadell',
+      cardId: exp.cardId || '',
+      paymentMethod: exp.paymentMethod || 'Recibo Domiciliado',
       notes: exp.notes || '',
       activeMonths: hasCustom ? exp.activeMonths : [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
       customMonthsEnabled: hasCustom
@@ -374,6 +430,8 @@ export default function ExpensesManager({
       monthOfYear: 1,
       startDate: currentMonth,
       date: (p.fecha || getLocalISODate()).slice(0, 10),
+      accountId: p.accountId || p.account_id || 'acc-upone',
+      cardId: p.cardId || p.card_id || '',
       paymentMethod: p.metodo_pago || 'Apple Pay',
       notes: p.notas || '',
       activeMonths: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
@@ -390,6 +448,12 @@ export default function ExpensesManager({
       return;
     }
 
+    const chosenAcc = accountById.get(form.accountId);
+    const chosenCard = form.cardId ? chosenAcc?.cards?.find((c) => c.id === form.cardId) : null;
+    const computedCardName = chosenCard
+      ? `${chosenCard.name}${chosenCard.last4 && chosenCard.last4 !== 'UpOne' && chosenCard.last4 !== 'Monedero' ? ` ··${chosenCard.last4}` : ''}`
+      : null;
+
     try {
       if (expenseKind === 'recurring') {
         const payload = {
@@ -401,6 +465,11 @@ export default function ExpensesManager({
           dayOfMonth: Math.min(31, Math.max(1, parseInt(form.dayOfMonth, 10) || 1)),
           monthOfYear: Number(form.monthOfYear) || 1,
           startDate: form.startDate || currentMonth,
+          accountId: form.accountId || 'acc-sabadell',
+          bank: chosenAcc?.name || 'Banco Sabadell',
+          cardId: chosenCard?.id || null,
+          cardName: computedCardName || (chosenAcc?.name || 'Recibo Domiciliado'),
+          paymentMethod: computedCardName || form.paymentMethod || 'Recibo Domiciliado',
           activeMonths: form.frequency === 'mensual' && form.customMonthsEnabled ? form.activeMonths : null,
           notes: form.notes || ''
         };
@@ -417,7 +486,10 @@ export default function ExpensesManager({
           importe: amt,
           categoria: form.category,
           fecha: form.date || getLocalISODate(),
-          metodo_pago: form.paymentMethod || 'Apple Pay',
+          accountId: form.accountId || 'acc-santander-prepago',
+          cardId: chosenCard?.id || null,
+          cardName: computedCardName || chosenAcc?.name || form.paymentMethod,
+          metodo_pago: computedCardName || form.paymentMethod || 'Apple Pay',
           notas: form.notes || ''
         };
         if (modalMode === 'edit' && editingItem) {
@@ -507,32 +579,32 @@ export default function ExpensesManager({
   return (
     <div className="space-y-5">
       {/* 1. RESUMEN KPI DE GASTOS */}
-      <div className="atelier-plate rounded-[24px] overflow-hidden grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-line">
-        <div className="p-4 sm:p-5">
-          <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-ochre font-bold block">
+      <div className="atelier-plate rounded-[24px] overflow-hidden grid grid-cols-1 sm:grid-cols-3 gap-px bg-line">
+        <div className="bg-plate p-3.5 sm:p-5">
+          <span className="font-mono text-[10px] uppercase tracking-[0.12em] text-ochre font-bold block">
             Fijos & Seguros (Media/mes)
           </span>
-          <p className="font-mono text-2xl font-bold text-ink tabular mt-1">
+          <p className="font-mono text-[clamp(1.1rem,4.5vw,1.5rem)] font-bold text-ink tabular whitespace-nowrap mt-1">
             -{formatMoney(metrics.recurringMonthlyAvg)}€
           </p>
           <span className="text-[11px] text-ink-muted">{recurringExpenses.length} recibos periódicos (sin hipoteca)</span>
         </div>
 
-        <div className="p-4 sm:p-5">
-          <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-signal font-bold block">
+        <div className="bg-plate p-3.5 sm:p-5">
+          <span className="font-mono text-[10px] uppercase tracking-[0.12em] text-signal font-bold block">
             Tickets / Apple Pay ({currentMonth})
           </span>
-          <p className="font-mono text-2xl font-bold text-signal tabular mt-1">
+          <p className="font-mono text-[clamp(1.1rem,4.5vw,1.5rem)] font-bold text-signal tabular whitespace-nowrap mt-1">
             -{formatMoney(metrics.punctualThisMonth)}€
           </p>
           <span className="text-[11px] text-ink-muted">{metrics.punctualThisMonthCount} tickets este mes · {punctualExpenses.length} histórico</span>
         </div>
 
-        <div className="p-4 sm:p-5">
-          <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-ink-muted font-bold block">
+        <div className="bg-plate p-3.5 sm:p-5">
+          <span className="font-mono text-[10px] uppercase tracking-[0.12em] text-ink-muted font-bold block">
             Total Gasto Estimado Mes
           </span>
-          <p className="font-mono text-2xl font-bold text-ink tabular mt-1">
+          <p className="font-mono text-[clamp(1.1rem,4.5vw,1.5rem)] font-bold text-ink tabular whitespace-nowrap mt-1">
             -{formatMoney(metrics.totalEstimated)}€
           </p>
           <span className="text-[11px] text-ink-muted">Fijos prorrateados + puntuales del mes</span>
@@ -565,13 +637,13 @@ export default function ExpensesManager({
             </div>
           </div>
 
-          <form onSubmit={handleQuickAddPunctual} className="grid grid-cols-1 sm:grid-cols-12 gap-2">
+          <form onSubmit={handleQuickAddPunctual} className="grid grid-cols-2 sm:grid-cols-12 gap-2">
             <input
               type="text"
               value={quickTitle}
               onChange={(e) => setQuickTitle(e.target.value)}
-              placeholder="Concepto (ej: Mercadona, Gasolina, Café...)"
-              className="sm:col-span-5 min-h-[46px] px-3.5 rounded-xl atelier-input text-sm"
+              placeholder="Concepto (ej: Mercadona, Gasolina...)"
+              className="col-span-2 sm:col-span-4 min-h-[46px] px-3.5 rounded-xl atelier-input text-sm"
             />
             <input
               type="text"
@@ -579,21 +651,34 @@ export default function ExpensesManager({
               value={quickAmount}
               onChange={(e) => setQuickAmount(e.target.value)}
               placeholder="Importe €"
-              className="sm:col-span-2 min-h-[46px] px-3.5 rounded-xl atelier-input text-sm font-mono font-bold"
+              className="col-span-1 sm:col-span-2 min-h-[46px] px-3.5 rounded-xl atelier-input text-sm font-mono font-bold"
             />
             <select
               value={quickCategory}
               onChange={(e) => setQuickCategory(e.target.value)}
-              className="sm:col-span-3 min-h-[46px] px-3 rounded-xl atelier-input text-xs font-semibold"
+              className="col-span-1 sm:col-span-2 min-h-[46px] px-3 rounded-xl atelier-input text-xs font-semibold"
             >
               {allCategoriesList.map((c) => (
                 <option key={c} value={c}>{c}</option>
               ))}
             </select>
+            <select
+              value={quickAccountId}
+              onChange={(e) => {
+                setQuickAccountId(e.target.value);
+                setQuickCardId('');
+              }}
+              className="col-span-2 sm:col-span-2 min-h-[46px] px-3 rounded-xl atelier-input text-xs font-semibold"
+              title="Cuenta o tarjeta"
+            >
+              {bankAccounts.map((acc) => (
+                <option key={acc.id} value={acc.id}>{acc.name}</option>
+              ))}
+            </select>
             <button
               type="submit"
               disabled={quickSaving}
-              className="sm:col-span-2 min-h-[46px] rounded-xl bg-signal text-[#FAF8F3] hover:opacity-90 font-semibold text-sm flex items-center justify-center gap-1.5 touch-press disabled:opacity-50"
+              className="col-span-2 sm:col-span-2 min-h-[46px] rounded-xl bg-signal text-[#FAF8F3] hover:opacity-90 font-semibold text-sm flex items-center justify-center gap-1.5 touch-press disabled:opacity-50"
             >
               <Plus className="w-4 h-4" />
               <span>Apuntar</span>
@@ -639,9 +724,40 @@ export default function ExpensesManager({
         </button>
       </div>
 
-      {/* 4. BÚSQUEDA + FILTRO POR CATEGORÍA (NO EN ATAJOS) */}
+      {/* 4. FILTRO POR CUENTA + BÚSQUEDA + CATEGORÍA (NO EN ATAJOS) */}
       {activeTab !== 'shortcuts' && (
-        <div className="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-2.5">
+        <div className="space-y-2.5">
+          {bankAccounts.length > 0 && (
+            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+              <button
+                type="button"
+                onClick={() => setAccountFilter('all')}
+                className={`min-h-[40px] px-3.5 rounded-xl text-xs font-semibold border flex-shrink-0 touch-press ${
+                  accountFilter === 'all' ? 'bg-ink text-plate border-ink' : 'bg-plate text-ink-secondary border-line'
+                }`}
+              >
+                Todas las cuentas
+              </button>
+              {bankAccounts.map((acc) => {
+                const active = accountFilter === acc.id;
+                return (
+                  <button
+                    key={acc.id}
+                    type="button"
+                    onClick={() => setAccountFilter(active ? 'all' : acc.id)}
+                    className={`min-h-[40px] px-3.5 rounded-xl text-xs font-semibold border flex items-center gap-2 flex-shrink-0 touch-press ${
+                      active ? 'bg-ink text-plate border-ink' : 'bg-plate text-ink-secondary border-line hover:text-ink'
+                    }`}
+                  >
+                    <span className="w-2.5 h-2.5 rounded-full flex-shrink-0" style={{ backgroundColor: acc.color || '#0084C9' }} />
+                    <span>{acc.name}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          <div className="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-2.5">
           <div className="relative md:w-72">
             <Search className="w-4 h-4 text-ink-muted absolute left-3.5 top-1/2 -translate-y-1/2" />
             <input
@@ -684,6 +800,7 @@ export default function ExpensesManager({
                 {cat}
               </button>
             ))}
+          </div>
           </div>
         </div>
       )}
@@ -756,9 +873,14 @@ export default function ExpensesManager({
   "importe": 14.50,
   "categoria": "Alimentación",
   "fecha": "${getLocalISODate()}",
-  "metodo_pago": "Apple Pay"
+  "metodo_pago": "Apple Pay",
+  "cuenta": "acc-santander-prepago",
+  "tarjeta": "7520"
 }`}
               </pre>
+              <p className="text-[11px] text-ink-muted">
+                Cuentas válidas: <code>acc-sabadell</code> (tarjetas <code>7010</code> / <code>6010</code>), <code>acc-santander-prepago</code> (<code>7520</code>), <code>acc-santander</code>, <code>acc-upone</code> y <code>acc-bankinter-irene</code>.
+              </p>
             </div>
           </div>
 
@@ -836,9 +958,9 @@ export default function ExpensesManager({
                         active ? 'bg-signal-soft border-signal' : 'bg-recessed/55 border-line hover:border-line-strong'
                       }`}
                     >
-                      <div className="flex items-center justify-between gap-2 text-xs">
-                        <span className="font-bold text-ink truncate">{c.name}</span>
-                        <span className="font-mono font-bold text-signal tabular flex-shrink-0">
+                      <div className="flex items-start justify-between gap-2 text-xs">
+                        <span className="font-bold text-ink leading-snug break-words">{c.name}</span>
+                        <span className="font-mono font-bold text-signal tabular whitespace-nowrap flex-shrink-0">
                           -{formatMoney(c.amount)}€
                         </span>
                       </div>
@@ -880,6 +1002,17 @@ export default function ExpensesManager({
                           <span className="font-mono text-[10.5px] px-2 py-0.5 rounded-md bg-recessed text-ink-secondary border border-line">
                             {exp.category || 'General'}
                           </span>
+                          {accountById.get(exp.accountId || 'acc-sabadell') && (
+                            <span className="font-mono text-[10.5px] px-2 py-0.5 rounded-md bg-recessed text-ink border border-line flex items-center gap-1">
+                              <span
+                                className="w-1.5 h-1.5 rounded-full"
+                                style={{ backgroundColor: accountById.get(exp.accountId || 'acc-sabadell').color }}
+                              />
+                              {exp.cardName && exp.cardName !== 'Recibo Domiciliado'
+                                ? exp.cardName
+                                : accountById.get(exp.accountId || 'acc-sabadell').name}
+                            </span>
+                          )}
                           {exp.active === false && (
                             <span className="font-mono text-[10px] px-2 py-0.5 rounded-md bg-ochre-soft text-ochre font-bold">
                               Pausado
@@ -953,13 +1086,13 @@ export default function ExpensesManager({
                   return (
                     <div
                       key={`${item.kind}-${item.id}`}
-                      className={`px-4 sm:px-5 py-3.5 flex items-center justify-between gap-3 hover:bg-recessed/40 transition-colors ${
+                      className={`px-3.5 sm:px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 hover:bg-recessed/40 transition-colors ${
                         !item.active ? 'opacity-55' : ''
                       }`}
                     >
-                      <div className="flex items-center gap-3 min-w-0">
+                      <div className="flex items-start gap-3 min-w-0 flex-1">
                         <div
-                          className={`w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0 border ${
+                          className={`w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0 border mt-0.5 ${
                             isRec
                               ? 'bg-ochre-soft text-ochre border-ochre/30'
                               : 'bg-signal-soft text-signal border-signal/30'
@@ -967,30 +1100,36 @@ export default function ExpensesManager({
                         >
                           {isRec ? <Repeat className="w-4 h-4" /> : <Zap className="w-4 h-4" />}
                         </div>
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-2 flex-wrap">
-                            <p className="text-sm font-bold text-ink truncate">{item.title}</p>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-start justify-between gap-2">
+                            <p className="text-sm font-bold text-ink leading-snug break-words">{item.title}</p>
+                            <span className="sm:hidden font-mono text-sm font-bold text-signal tabular whitespace-nowrap flex-shrink-0">
+                              -{formatMoney(item.amount)}€
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-1.5 flex-wrap mt-1">
                             <span className="font-mono text-[10px] px-2 py-0.5 rounded-md bg-recessed text-ink-secondary border border-line">
                               {item.category}
                             </span>
-                            {item.isApplePay && (
-                              <span className="font-mono text-[10px] px-1.5 py-0.5 rounded-md bg-cobalt-soft text-cobalt font-bold">
-                                Apple Pay
+                            {item.accountName && (
+                              <span className="font-mono text-[10px] px-2 py-0.5 rounded-md bg-recessed text-ink border border-line flex items-center gap-1">
+                                <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: item.accountColor }} />
+                                {item.cardLabel || item.accountName}
                               </span>
                             )}
                           </div>
-                          <p className="font-mono text-[11px] text-ink-muted mt-0.5 truncate">{item.meta}</p>
+                          <p className="font-mono text-[11px] text-ink-muted mt-1 leading-snug break-words">{item.meta}</p>
                         </div>
                       </div>
 
-                      <div className="flex items-center gap-2 flex-shrink-0">
-                        <span className="font-mono text-sm sm:text-base font-bold text-signal tabular">
+                      <div className="flex items-center justify-end gap-2 flex-shrink-0">
+                        <span className="hidden sm:inline font-mono text-base font-bold text-signal tabular whitespace-nowrap">
                           -{formatMoney(item.amount)}€
                         </span>
                         <button
                           type="button"
                           onClick={() => (isRec ? openEditRecurring(item.raw) : openEditPunctual(item.raw))}
-                          className="min-w-[40px] min-h-[40px] rounded-xl bg-recessed border border-line text-ink-secondary hover:text-ink flex items-center justify-center touch-press"
+                          className="min-w-[42px] min-h-[42px] rounded-xl bg-recessed border border-line text-ink-secondary hover:text-ink flex items-center justify-center touch-press"
                           aria-label={`Editar ${item.title}`}
                         >
                           <Edit3 className="w-3.5 h-3.5" />
@@ -998,7 +1137,7 @@ export default function ExpensesManager({
                         <button
                           type="button"
                           onClick={() => handleDelete(item.id, item.title, !isRec)}
-                          className="min-w-[40px] min-h-[40px] rounded-xl bg-recessed border border-line text-ink-muted hover:text-signal flex items-center justify-center touch-press"
+                          className="min-w-[42px] min-h-[42px] rounded-xl bg-recessed border border-line text-ink-muted hover:text-signal flex items-center justify-center touch-press"
                           aria-label={`Eliminar ${item.title}`}
                         >
                           <Trash2 className="w-3.5 h-3.5" />
@@ -1113,6 +1252,46 @@ export default function ExpensesManager({
             )}
           </div>
 
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-semibold text-ink-secondary mb-1">Cuenta bancaria / Monedero</label>
+              <select
+                value={form.accountId}
+                onChange={(e) => {
+                  const nextAcc = accountById.get(e.target.value);
+                  setForm({
+                    ...form,
+                    accountId: e.target.value,
+                    cardId: nextAcc?.cards?.[0]?.id || ''
+                  });
+                }}
+                className="w-full min-h-[46px] px-3.5 rounded-xl atelier-input text-sm font-semibold"
+              >
+                {bankAccounts.map((acc) => (
+                  <option key={acc.id} value={acc.id}>
+                    {acc.name} ({formatMoney(acc.balance)}€)
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-ink-secondary mb-1">Tarjeta / Medio asociado</label>
+              <select
+                value={form.cardId}
+                onChange={(e) => setForm({ ...form, cardId: e.target.value })}
+                className="w-full min-h-[46px] px-3.5 rounded-xl atelier-input text-sm"
+              >
+                <option value="">Recibo domiciliado / Cuenta directa</option>
+                {(accountById.get(form.accountId)?.cards || []).map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}{c.last4 && c.last4 !== 'UpOne' && c.last4 !== 'Monedero' ? ` ··${c.last4}` : ''}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
           {expenseKind === 'recurring' ? (
             <>
               <div className="grid grid-cols-2 gap-3">
@@ -1194,25 +1373,7 @@ export default function ExpensesManager({
                 </div>
               )}
             </>
-          ) : (
-            <div>
-              <label className="block text-xs font-semibold text-ink-secondary mb-1">Método de pago</label>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
-                {['Apple Pay', 'Revolut', 'Tarjeta Sabadell', 'Efectivo'].map((m) => (
-                  <button
-                    key={m}
-                    type="button"
-                    onClick={() => setForm({ ...form, paymentMethod: m })}
-                    className={`min-h-[40px] rounded-xl text-xs font-semibold border touch-press ${
-                      form.paymentMethod === m ? 'bg-ink text-plate border-ink' : 'bg-recessed text-ink-secondary border-line'
-                    }`}
-                  >
-                    {m}
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
+          ) : null}
 
           <div>
             <label className="block text-xs font-semibold text-ink-secondary mb-1">Notas</label>

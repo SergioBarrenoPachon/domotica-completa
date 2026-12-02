@@ -9,10 +9,12 @@ import {
   AlertTriangle,
   Package,
   X,
-  CheckCircle2
+  CheckCircle2,
+  ShieldCheck
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import DatabaseStatusModal from './DatabaseStatusModal';
+import SecurityAuditModal from './SecurityAuditModal';
 import { formatRelativeSync } from '../utils/format';
 
 // Reloj aislado: actualiza segundos sin re-renderizar el Header entero
@@ -56,10 +58,14 @@ function HeaderComponent({
   surfaceMode = 'ceramic',
   onToggleSurfaceMode,
   currentViewTitle = 'Inicio',
-  currentViewCode = '01'
+  currentViewCode = '01',
+  authUser = null,
+  onLogout = null,
+  api = null
 }) {
   const [showAlertsDrawer, setShowAlertsDrawer] = useState(false);
   const [showDbModal, setShowDbModal] = useState(false);
+  const [showSecurityModal, setShowSecurityModal] = useState(false);
   const [timeMeta, setTimeMeta] = useState(computeTimeMeta);
   const [syncTick, setSyncTick] = useState(0);
 
@@ -88,24 +94,24 @@ function HeaderComponent({
 
   return (
     <header className="sticky top-0 z-30 bg-[var(--bg-chrome)] backdrop-blur-xl border-b border-line transition-colors">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3 flex items-center justify-between gap-3">
+      <div className="max-w-7xl mx-auto px-3 sm:px-5 lg:px-8 py-2.5 sm:py-3 flex items-center justify-between gap-2.5">
         {/* Izquierda: Coordenada de sección + Saludo editorial + Fecha */}
-        <div className="flex items-center gap-3.5 min-w-0">
+        <div className="flex items-center gap-2.5 sm:gap-3.5 min-w-0">
           <div className="lg:hidden w-9 h-9 rounded-xl bg-ink text-plate flex items-center justify-center flex-shrink-0 font-mono text-[11px] font-bold">
             {currentViewCode}
           </div>
 
           <div className="min-w-0">
             <div className="flex items-baseline gap-2.5 flex-wrap">
-              <h1 className="font-editorial text-2xl sm:text-[28px] leading-none text-ink truncate">
-                {timeMeta.greeting}
+              <h1 className="font-editorial text-[22px] sm:text-[28px] leading-none text-ink">
+                {timeMeta.greeting}{authUser?.displayName ? `, ${authUser.displayName}` : ''}
               </h1>
               <span className="hidden sm:inline-block w-1 h-1 rounded-full bg-line-strong" aria-hidden="true" />
               <span className="hidden sm:inline font-mono text-[11px] uppercase tracking-[0.14em] text-ink-muted">
                 {timeMeta.formattedDate}
               </span>
             </div>
-            <p className="sm:hidden font-mono text-[10.5px] uppercase tracking-[0.12em] text-ink-muted truncate mt-0.5">
+            <p className="sm:hidden font-mono text-[10px] uppercase tracking-[0.08em] text-ink-muted leading-tight mt-0.5">
               {currentViewTitle} · {timeMeta.formattedDate}
             </p>
           </div>
@@ -162,6 +168,20 @@ function HeaderComponent({
               <span className="hidden xl:inline font-mono text-[11px] text-ink-muted">
                 {syncLabel}
               </span>
+            </button>
+          )}
+
+          {/* Botón Estudio de Seguridad, Logs y Cuenta */}
+          {authUser && (
+            <button
+              type="button"
+              onClick={() => setShowSecurityModal(true)}
+              className="min-h-[44px] min-w-[44px] px-2.5 sm:px-3 rounded-xl bg-plate hover:bg-elevated border border-line hover:border-line-strong text-ink-secondary hover:text-ink flex items-center justify-center gap-1.5 text-xs font-semibold transition-all touch-press"
+              title="Estudio de seguridad, logs de auditoría y cuenta"
+              aria-label="Seguridad y cuenta"
+            >
+              <ShieldCheck className="w-4 h-4 text-moss flex-shrink-0" />
+              <span className="hidden sm:inline">{authUser.displayName || authUser.username}</span>
             </button>
           )}
 
@@ -301,6 +321,19 @@ function HeaderComponent({
           onNavigate('finance', { tab: 'expenses', subTab: 'shortcuts' });
         }}
       />
+
+      {api && (
+        <SecurityAuditModal
+          isOpen={showSecurityModal}
+          onClose={() => setShowSecurityModal(false)}
+          api={api}
+          authUser={authUser}
+          onLogout={async () => {
+            setShowSecurityModal(false);
+            await onLogout?.();
+          }}
+        />
+      )}
     </header>
   );
 }

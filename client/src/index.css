@@ -99,6 +99,7 @@
     background-color: var(--bg-canvas);
     color: var(--ink-primary);
     touch-action: manipulation;
+    overflow-x: clip;
     -webkit-overflow-scrolling: touch;
     overscroll-behavior-y: contain;
     transition: background-color 0.25s ease, color 0.25s ease;
