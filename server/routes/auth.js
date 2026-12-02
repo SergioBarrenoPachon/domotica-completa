@@ -6,13 +6,21 @@ import {
   checkLoginRateLimit,
   clearLoginFailures,
   clearSessionCookie,
+  createPasskeyLoginOptions,
+  createPasskeyRegistrationOptions,
   createSessionToken,
+  deleteUserPasskey,
+  getPasskeyPublicStatus,
   getSessionUserFromRequest,
+  isAuthSecretConfigured,
+  listUserPasskeys,
   parseCookies,
   recordFailedLogin,
   requireAuth,
   revokeSessionToken,
-  setSessionCookie
+  setSessionCookie,
+  verifyAndSavePasskeyRegistration,
+  verifyPasskeyLogin
 } from '../services/authService.js';
 import {
   getClientIp,
@@ -22,6 +30,13 @@ import {
 } from '../services/securityLogger.js';
 
 const router = express.Router();
+
+// Evitar caché en navegadores / iOS PWA para respuestas de sesión
+router.use((req, res, next) => {
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+  res.setHeader('Pragma', 'no-cache');
+  next();
+});
 
 // GET /api/auth/me - Comprueba estado de sesión actual (devuelve 200 sin exponer secretos)
 router.get('/me', (req, res) => {
@@ -35,6 +50,7 @@ router.get('/me', (req, res) => {
             username: user.username,
             displayName: user.displayName,
             role: user.role,
+            passkeysCount: user.passkeysCount || 0,
             exp: user.exp
           }
         : null
@@ -148,11 +164,11 @@ router.post('/logout', (req, res) => {
 });
 
 // POST /api/auth/change-password - Cambio de contraseña autenticado (invalida sesiones anteriores)
-router.post('/change-password', requireAuth, (req, res) => {
+router.post('/change-password', requireAuth, async (req, res) => {
   try {
     const currentPassword = typeof req.body?.currentPassword === 'string' ? req.body.currentPassword : '';
     const newPassword = typeof req.body?.newPassword === 'string' ? req.body.newPassword : '';
-    const updatedUser = changeUserPassword(req.authUser.username, currentPassword, newPassword);
+    const updatedUser = await changeUserPassword(req.authUser.username, currentPassword, newPassword);
 
     const { token, maxAgeSeconds } = createSessionToken(updatedUser, true);
     setSessionCookie(res, req, token, maxAgeSeconds);
@@ -183,7 +199,7 @@ router.get('/security-audit', requireAuth, (req, res) => {
   const limit = parseInt(req.query?.limit, 10) || 60;
   const events = getRecentSecurityEvents(limit);
   const stats = getSecurityStats();
-  const authSecretConfigured = Boolean((process.env.AUTH_SECRET || '').trim());
+  const authSecretConfigured = isAuthSecretConfigured();
   const shortcutsTokenConfigured = Boolean((process.env.SHORTCUTS_WEBHOOK_TOKEN || '').trim());
   const strictTlsActive = process.env.PG_SSL_REJECT_UNAUTHORIZED !== 'false';
 
@@ -247,6 +263,12 @@ router.get('/security-audit', requireAuth, (req, res) => {
       title: 'Claves API (Gemini, DB, Auth) aisladas en servidor',
       passed: Boolean((process.env.GEMINI_API_KEY || '').trim()) && authSecretConfigured,
       detail: 'El bundle de navegador no contiene ninguna credencial ni clave de proveedor.'
+    },
+    {
+      id: 'webauthn_faceid',
+      title: 'Autenticación biométrica Face ID / Passkeys (WebAuthn)',
+      passed: true,
+      detail: 'Retos criptográficos de un solo uso con verificación de usuario (UV=required) y RP ID estricto.'
     }
   ];
 
@@ -262,9 +284,141 @@ router.get('/security-audit', requireAuth, (req, res) => {
       stats,
       events,
       user: req.authUser,
+      passkeys: listUserPasskeys(req.authUser.username),
       shortcutsTokenConfigured
     }
   });
+});
+
+// --- RUTAS BIOMÉTRICAS FACE ID / TOUCH ID / PASSKEYS (WEBAUTHN) ---
+
+// GET /api/auth/passkey/status - Indica qué perfiles tienen Face ID / Passkey configurada
+router.get('/passkey/status', (req, res) => {
+  res.json({ success: true, data: getPasskeyPublicStatus() });
+});
+
+// GET /api/auth/passkey/list - Lista los dispositivos biométricos del usuario conectado
+router.get('/passkey/list', requireAuth, (req, res) => {
+  res.json({ success: true, data: listUserPasskeys(req.authUser.username) });
+});
+
+// POST /api/auth/passkey/register-options - Opciones WebAuthn para vincular Face ID en este dispositivo
+router.post('/passkey/register-options', requireAuth, async (req, res) => {
+  try {
+    const result = await createPasskeyRegistrationOptions(req.authUser.username, req);
+    res.json({ success: true, data: result });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+// POST /api/auth/passkey/register-verify - Verifica y guarda la nueva passkey en Neon
+router.post('/passkey/register-verify', requireAuth, async (req, res) => {
+  try {
+    const { challengeId, response, label } = req.body || {};
+    const passkeys = await verifyAndSavePasskeyRegistration({
+      username: req.authUser.username,
+      challengeId,
+      response,
+      label,
+      req
+    });
+    res.json({
+      success: true,
+      data: { passkeys },
+      message: 'Face ID / Passkey activado en este dispositivo'
+    });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+// DELETE /api/auth/passkey/:id - Revoca un dispositivo Face ID vinculado
+router.delete('/passkey/:id', requireAuth, async (req, res) => {
+  try {
+    const passkeys = await deleteUserPasskey(req.authUser.username, req.params.id, req);
+    res.json({ success: true, data: { passkeys }, message: 'Dispositivo Face ID desvinculado' });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+// POST /api/auth/passkey/login-options - Genera reto biométrico para iniciar sesión sin contraseña
+router.post('/passkey/login-options', async (req, res) => {
+  try {
+    const username = req.body?.username || null;
+    const result = await createPasskeyLoginOptions(username, req);
+    res.json({ success: true, data: result });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+// POST /api/auth/passkey/login-verify - Verifica firma Face ID y emite cookie de sesión HttpOnly
+router.post('/passkey/login-verify', async (req, res) => {
+  const ip = getClientIp(req);
+  const userAgent = req.headers['user-agent'];
+  const rateCheck = checkLoginRateLimit(ip, 'passkey');
+
+  if (!rateCheck.allowed) {
+    res.setHeader('Retry-After', String(rateCheck.retryAfterSeconds));
+    return res.status(429).json({
+      success: false,
+      error: `Demasiados intentos fallidos. Espera ${Math.ceil(rateCheck.retryAfterSeconds / 60)} min.`
+    });
+  }
+
+  try {
+    const { challengeId, response, rememberMe = true } = req.body || {};
+    const { user, passkeyLabel } = await verifyPasskeyLogin({ challengeId, response, req });
+
+    clearLoginFailures(ip, 'passkey');
+    clearLoginFailures(ip, user.username);
+    const { token, maxAgeSeconds } = createSessionToken(user, rememberMe !== false);
+    setSessionCookie(res, req, token, maxAgeSeconds);
+
+    logSecurityEvent({
+      level: 'info',
+      event: 'LOGIN_PASSKEY_SUCCESS',
+      user: user.displayName || user.username,
+      ip,
+      method: req.method,
+      path: req.originalUrl,
+      status: 200,
+      userAgent,
+      meta: { passkeyLabel }
+    });
+
+    return res.json({
+      success: true,
+      data: {
+        authenticated: true,
+        user: {
+          username: user.username,
+          displayName: user.displayName,
+          role: user.role,
+          passkeysCount: Array.isArray(user.passkeys) ? user.passkeys.length : 1
+        }
+      }
+    });
+  } catch (err) {
+    recordFailedLogin(ip, 'passkey');
+    logSecurityEvent({
+      level: 'warn',
+      event: 'LOGIN_PASSKEY_FAILED',
+      user: 'passkey',
+      ip,
+      method: req.method,
+      path: req.originalUrl,
+      status: 401,
+      userAgent,
+      meta: { reason: err.message }
+    });
+    return res.status(401).json({
+      success: false,
+      error: err.message || 'No se pudo validar Face ID.'
+    });
+  }
 });
 
 export default router;

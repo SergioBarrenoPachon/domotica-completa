@@ -237,6 +237,37 @@ class PostgresService {
     }
   }
 
+  async loadAppConfig(key) {
+    if (!this.pool || !this.isConnected) return null;
+    try {
+      const res = await this.pool.query(
+        'SELECT data FROM app_storage WHERE key = $1 LIMIT 1',
+        [String(key)]
+      );
+      return res.rows.length > 0 ? res.rows[0].data : null;
+    } catch (err) {
+      console.error(`[PostgreSQL loadAppConfig:${key} Error]`, err.message);
+      return null;
+    }
+  }
+
+  async saveAppConfig(key, data) {
+    if (!this.pool || !this.isConnected) return false;
+    try {
+      await this.pool.query(
+        `INSERT INTO app_storage (key, data, updated_at)
+         VALUES ($1, $2, CURRENT_TIMESTAMP)
+         ON CONFLICT (key) DO UPDATE
+         SET data = EXCLUDED.data, updated_at = CURRENT_TIMESTAMP`,
+        [String(key), JSON.stringify(data)]
+      );
+      return true;
+    } catch (err) {
+      console.error(`[PostgreSQL saveAppConfig:${key} Error]`, err.message);
+      return false;
+    }
+  }
+
   // --- GASTOS PUNTUALES (ATAJOS DE APPLE & AUTOMATISMOS) ---
   async insertPunctualExpense({ id, titulo, importe, categoria, fecha, metodo_pago, notas, origen, account_id, card_id, card_name }) {
     if (!this.pool || !this.isConnected) return null;

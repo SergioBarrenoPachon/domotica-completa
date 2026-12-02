@@ -9,10 +9,25 @@ import {
   AlertTriangle,
   Lock,
   Loader2,
-  Activity
+  Activity,
+  ScanFace,
+  Trash2,
+  Plus
 } from 'lucide-react';
+import { browserSupportsWebAuthn, startRegistration } from '@simplewebauthn/browser';
 import Modal from './Modal';
-import { notify } from './feedback/feedback';
+import { notify, confirmDialog } from './feedback/feedback';
+
+export function detectPasskeyDeviceLabel() {
+  if (typeof navigator === 'undefined') return 'Dispositivo Face ID';
+  const ua = navigator.userAgent || '';
+  if (/iPhone/i.test(ua)) return 'iPhone · Face ID';
+  if (/iPad/i.test(ua)) return 'iPad · Face ID / Touch ID';
+  if (/Macintosh|Mac OS/i.test(ua)) return 'Mac · Touch ID';
+  if (/Windows/i.test(ua)) return 'Windows Hello';
+  if (/Android/i.test(ua)) return 'Android · Biometría';
+  return 'Passkey Biométrica';
+}
 
 export default function SecurityAuditModal({
   isOpen,
@@ -24,6 +39,13 @@ export default function SecurityAuditModal({
   const [tab, setTab] = useState('study'); // 'study' | 'logs' | 'account'
   const [audit, setAudit] = useState(null);
   const [loading, setLoading] = useState(false);
+
+  // Face ID / Passkeys
+  const [registeringPasskey, setRegisteringPasskey] = useState(false);
+  const webauthnSupported =
+    typeof window !== 'undefined' &&
+    window.isSecureContext &&
+    browserSupportsWebAuthn();
 
   // Cambio de contraseña
   const [currentPassword, setCurrentPassword] = useState('');
@@ -48,6 +70,47 @@ export default function SecurityAuditModal({
       loadAudit();
     }
   }, [isOpen, loadAudit]);
+
+  const handleRegisterFaceId = async () => {
+    if (registeringPasskey) return;
+    setRegisteringPasskey(true);
+    try {
+      const { challengeId, options } = await api.getPasskeyRegisterOptions();
+      const attestation = await startRegistration({ optionsJSON: options });
+      await api.verifyPasskeyRegister({
+        challengeId,
+        response: attestation,
+        label: detectPasskeyDeviceLabel()
+      });
+      notify.success('Face ID / Passkey activado en este dispositivo');
+      await loadAudit();
+    } catch (err) {
+      if (err?.name === 'NotAllowedError') {
+        notify.info('Registro de Face ID cancelado');
+      } else {
+        notify.error(err.message || 'No se pudo activar Face ID');
+      }
+    } finally {
+      setRegisteringPasskey(false);
+    }
+  };
+
+  const handleDeletePasskey = async (pk) => {
+    const ok = await confirmDialog({
+      title: 'Desvincular Face ID',
+      message: `¿Quitar «${pk.label}» de la lista de dispositivos con acceso biométrico?`,
+      confirmText: 'Desvincular',
+      danger: true
+    });
+    if (!ok) return;
+    try {
+      await api.deletePasskey(pk.id);
+      notify.info('Dispositivo Face ID desvinculado');
+      await loadAudit();
+    } catch (err) {
+      notify.error(err.message || 'No se pudo desvincular');
+    }
+  };
 
   const handleChangePassword = async (e) => {
     e.preventDefault();
@@ -77,6 +140,7 @@ export default function SecurityAuditModal({
   };
 
   const stats24 = audit?.stats?.last24h || {};
+  const passkeys = audit?.passkeys || [];
 
   return (
     <Modal
@@ -238,9 +302,9 @@ export default function SecurityAuditModal({
           </div>
         )}
 
-        {/* PESTAÑA 3: CUENTA Y CAMBIO DE CONTRASEÑA */}
+        {/* PESTAÑA 3: CUENTA, FACE ID Y CAMBIO DE CONTRASEÑA */}
         {tab === 'account' && (
-          <div className="space-y-4">
+          <div className="space-y-4 max-h-[60vh] overflow-y-auto pr-1">
             <div className="p-3.5 rounded-2xl bg-recessed border border-line flex items-center justify-between gap-3 flex-wrap">
               <div>
                 <span className="font-mono text-[10px] uppercase text-ink-muted block">Usuario conectado</span>
@@ -256,6 +320,63 @@ export default function SecurityAuditModal({
               </button>
             </div>
 
+            {/* BLOQUE FACE ID / PASSKEYS */}
+            <div className="p-4 rounded-2xl bg-plate border border-line space-y-3">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <div className="flex items-center gap-2 text-xs font-bold text-ink">
+                  <ScanFace className="w-4 h-4 text-moss" />
+                  <span>Face ID / Passkeys ({passkeys.length})</span>
+                </div>
+
+                {webauthnSupported && (
+                  <button
+                    type="button"
+                    disabled={registeringPasskey}
+                    onClick={handleRegisterFaceId}
+                    className="min-h-[40px] px-3.5 rounded-xl bg-moss text-[#FAF8F3] hover:opacity-95 disabled:opacity-50 font-semibold text-xs flex items-center gap-1.5 touch-press"
+                  >
+                    {registeringPasskey ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Plus className="w-3.5 h-3.5" />}
+                    <span>{registeringPasskey ? 'Activando...' : 'Activar Face ID aquí'}</span>
+                  </button>
+                )}
+              </div>
+
+              {!webauthnSupported && (
+                <p className="text-[11px] text-ochre">
+                  Face ID requiere abrir Hogar OS por HTTPS (tu dominio de Render) o localhost compatible con WebAuthn.
+                </p>
+              )}
+
+              {passkeys.length === 0 ? (
+                <p className="text-xs text-ink-muted">
+                  Aún no hay dispositivos Face ID vinculados a tu perfil. Actívalo aquí en 1 toque para entrar sin contraseña desde tu iPhone.
+                </p>
+              ) : (
+                <div className="space-y-2">
+                  {passkeys.map((pk) => (
+                    <div key={pk.id} className="p-2.5 rounded-xl bg-recessed border border-line flex items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="text-xs font-semibold text-ink break-words">{pk.label}</p>
+                        <p className="font-mono text-[10px] text-ink-muted mt-0.5">
+                          Creado: {pk.createdAt ? new Date(pk.createdAt).toLocaleDateString('es-ES') : '—'}
+                          {pk.backedUp ? ' · Llavero iCloud' : ''}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleDeletePasskey(pk)}
+                        className="min-w-[38px] min-h-[38px] rounded-xl bg-plate hover:bg-signal-soft border border-line text-ink-muted hover:text-signal flex items-center justify-center touch-press"
+                        aria-label={`Desvincular ${pk.label}`}
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* BLOQUE CAMBIO DE CONTRASEÑA */}
             <form onSubmit={handleChangePassword} className="p-4 rounded-2xl bg-plate border border-line space-y-3">
               <div className="flex items-center gap-2 text-xs font-bold text-ink">
                 <Lock className="w-4 h-4 text-ochre" />

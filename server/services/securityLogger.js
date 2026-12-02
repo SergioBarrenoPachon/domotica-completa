@@ -170,8 +170,8 @@ export function getSecurityStats() {
     if (Number.isNaN(ts) || ts < last24hCutoff) continue;
     counts24h.total += 1;
     if (ev.level === 'warn' || ev.level === 'critical') counts24h.warnOrCritical += 1;
-    if (ev.event === 'LOGIN_SUCCESS') counts24h.loginSuccess += 1;
-    else if (ev.event === 'LOGIN_FAILED') counts24h.loginFailed += 1;
+    if (ev.event === 'LOGIN_SUCCESS' || ev.event === 'LOGIN_PASSKEY_SUCCESS') counts24h.loginSuccess += 1;
+    else if (ev.event === 'LOGIN_FAILED' || ev.event === 'LOGIN_PASSKEY_FAILED') counts24h.loginFailed += 1;
     else if (ev.event === 'LOGIN_LOCKED') counts24h.loginLocked += 1;
     else if (ev.event === 'AUTH_DENIED') counts24h.authDenied += 1;
     else if (ev.event === 'RATE_LIMIT') counts24h.rateLimit += 1;

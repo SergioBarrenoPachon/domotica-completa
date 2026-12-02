@@ -1,10 +1,12 @@
 import React, { useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef } from 'react';
-import { WifiOff } from 'lucide-react';
+import { WifiOff, ScanFace, X, Loader2 } from 'lucide-react';
 import { AnimatePresence, motion } from 'framer-motion';
+import { browserSupportsWebAuthn, startRegistration } from '@simplewebauthn/browser';
 import { api } from './services/api';
 import Header from './components/Header';
 import NavPill from './components/NavPill';
 import LoginScreen from './components/LoginScreen';
+import { detectPasskeyDeviceLabel } from './components/SecurityAuditModal';
 import DashboardView from './views/DashboardView';
 import MealsView from './views/MealsView';
 import FinanceView from './views/FinanceView';
@@ -66,6 +68,14 @@ export default function App() {
   const [refreshKey, setRefreshKey] = useState(0);
   const [lastSyncAt, setLastSyncAt] = useState(null);
   const [financeDeepLink, setFinanceDeepLink] = useState(null);
+  const [faceIdBannerDismissed, setFaceIdBannerDismissed] = useState(() => {
+    try {
+      return sessionStorage.getItem('hogar_dismiss_faceid_banner') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const [enrollingFaceId, setEnrollingFaceId] = useState(false);
   const isOnline = useOnlineStatus();
 
   // Lazy tab mounting: monta cada vista la primera vez que se visita y la mantiene en caché
@@ -250,6 +260,46 @@ export default function App() {
 
   const paneStyle = (id) => ({ display: currentView === id ? 'block' : 'none' });
 
+  const canPromptFaceId =
+    Boolean(authUser) &&
+    Number(authUser?.passkeysCount || 0) === 0 &&
+    !faceIdBannerDismissed &&
+    typeof window !== 'undefined' &&
+    window.isSecureContext &&
+    browserSupportsWebAuthn();
+
+  const handleDismissFaceIdBanner = () => {
+    setFaceIdBannerDismissed(true);
+    try {
+      sessionStorage.setItem('hogar_dismiss_faceid_banner', '1');
+    } catch (_) {}
+  };
+
+  const handleQuickEnrollFaceId = async () => {
+    if (enrollingFaceId) return;
+    setEnrollingFaceId(true);
+    try {
+      const { challengeId, options } = await api.getPasskeyRegisterOptions();
+      const attestation = await startRegistration({ optionsJSON: options });
+      const res = await api.verifyPasskeyRegister({
+        challengeId,
+        response: attestation,
+        label: detectPasskeyDeviceLabel()
+      });
+      setAuthUser((prev) => (prev ? { ...prev, passkeysCount: res?.passkeys?.length || 1 } : prev));
+      setFaceIdBannerDismissed(true);
+      notify.success('Face ID activado. La próxima vez entrarás sin contraseña.');
+    } catch (err) {
+      if (err?.name === 'NotAllowedError') {
+        notify.info('Activación de Face ID cancelada');
+      } else {
+        notify.error(err.message || 'No se pudo activar Face ID');
+      }
+    } finally {
+      setEnrollingFaceId(false);
+    }
+  };
+
   if (authChecking) {
     return (
       <div className="min-h-screen atelier-canvas text-ink flex items-center justify-center p-6">
@@ -335,6 +385,45 @@ export default function App() {
           tabIndex={-1}
           className="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-5 lg:px-8 pt-3.5 sm:pt-6 pb-28 lg:pb-12 relative outline-none"
         >
+          {canPromptFaceId && (
+            <div className="mb-4 p-3.5 sm:p-4 rounded-[20px] atelier-plate border-moss/35 bg-moss-soft/40 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex items-start gap-3 min-w-0">
+                <div className="w-9 h-9 rounded-xl bg-moss text-[#FAF8F3] flex items-center justify-center flex-shrink-0">
+                  <ScanFace className="w-5 h-5" />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-xs sm:text-sm font-bold text-ink">
+                    ¿Activar Face ID en este dispositivo para entrar sin contraseña?
+                  </p>
+                  <p className="text-[11px] text-ink-muted mt-0.5">
+                    Vincula este iPhone o Mac en 1 toque mediante WebAuthn / Llavero de iCloud.
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2 flex-shrink-0">
+                <button
+                  type="button"
+                  disabled={enrollingFaceId}
+                  onClick={handleQuickEnrollFaceId}
+                  className="min-h-[42px] px-4 rounded-xl bg-moss text-[#FAF8F3] hover:opacity-95 disabled:opacity-50 text-xs font-semibold flex items-center gap-1.5 touch-press whitespace-nowrap"
+                >
+                  {enrollingFaceId ? <Loader2 className="w-4 h-4 animate-spin" /> : <ScanFace className="w-4 h-4" />}
+                  <span>{enrollingFaceId ? 'Activando...' : 'Activar Face ID'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleDismissFaceIdBanner}
+                  className="min-h-[42px] px-3 rounded-xl bg-plate border border-line text-xs font-semibold text-ink-muted hover:text-ink touch-press"
+                  aria-label="Ahora no"
+                >
+                  <X className="w-4 h-4 sm:hidden" />
+                  <span className="hidden sm:inline">Ahora no</span>
+                </button>
+              </div>
+            </div>
+          )}
+
           <ErrorBoundary onReset={handleManualSync}>
             {visitedTabs.has('dashboard') && (
               <section className="view-pane" style={paneStyle('dashboard')} aria-label="Inicio">

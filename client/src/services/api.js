@@ -10,7 +10,7 @@ const fetch = async (url, options = {}) => {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    return await window.fetch(url, { credentials: 'same-origin', ...fetchOpts, signal: controller.signal });
+    return await window.fetch(url, { credentials: 'include', ...fetchOpts, signal: controller.signal });
   } catch (err) {
     if (err?.name === 'AbortError') {
       throw new Error('La petición tardó demasiado. Comprueba el servidor e inténtalo de nuevo.');
@@ -545,7 +545,7 @@ export const api = {
 
   // AUTENTICACIÓN & AUDITORÍA DE SEGURIDAD
   async getAuthMe() {
-    const res = await fetch(`${BASE_URL}/auth/me`);
+    const res = await fetch(`${BASE_URL}/auth/me`, { cache: 'no-store' });
     return handleResponse(res);
   },
   async login(payload) {
@@ -572,6 +572,48 @@ export const api = {
   },
   async getSecurityAudit(limit = 60) {
     const res = await fetch(`${BASE_URL}/auth/security-audit?limit=${limit}`);
+    return handleResponse(res);
+  },
+  async getPasskeyStatus() {
+    const res = await fetch(`${BASE_URL}/auth/passkey/status`, { cache: 'no-store' });
+    return handleResponse(res);
+  },
+  async listPasskeys() {
+    const res = await fetch(`${BASE_URL}/auth/passkey/list`, { cache: 'no-store' });
+    return handleResponse(res);
+  },
+  async getPasskeyRegisterOptions() {
+    const res = await fetch(`${BASE_URL}/auth/passkey/register-options`, { method: 'POST' });
+    return handleResponse(res);
+  },
+  async verifyPasskeyRegister(payload) {
+    const res = await fetch(`${BASE_URL}/auth/passkey/register-verify`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    return handleResponse(res);
+  },
+  async deletePasskey(id) {
+    const res = await fetch(`${BASE_URL}/auth/passkey/${encodeURIComponent(id)}`, {
+      method: 'DELETE'
+    });
+    return handleResponse(res);
+  },
+  async getPasskeyLoginOptions(username = null) {
+    const res = await fetch(`${BASE_URL}/auth/passkey/login-options`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username })
+    });
+    return handleResponse(res);
+  },
+  async verifyPasskeyLogin(payload) {
+    const res = await fetch(`${BASE_URL}/auth/passkey/login-verify`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
     return handleResponse(res);
   }
 };

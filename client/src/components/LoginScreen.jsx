@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   ShieldCheck,
   User,
@@ -9,9 +9,11 @@ import {
   Moon,
   ArrowRight,
   AlertCircle,
-  Loader2
+  Loader2,
+  ScanFace
 } from 'lucide-react';
 import { motion } from 'framer-motion';
+import { browserSupportsWebAuthn, startAuthentication } from '@simplewebauthn/browser';
 
 const QUICK_PROFILES = [
   { id: 'Sergio', label: 'Sergio', subtitle: 'Administración' },
@@ -29,11 +31,61 @@ export default function LoginScreen({
   const [showPassword, setShowPassword] = useState(false);
   const [rememberMe, setRememberMe] = useState(true);
   const [submitting, setSubmitting] = useState(false);
+  const [faceIdLoading, setFaceIdLoading] = useState(false);
+  const [passkeyStatus, setPasskeyStatus] = useState({ hasAnyPasskeys: false, usersWithPasskeys: [] });
   const [error, setError] = useState('');
+
+  const webauthnSupported =
+    typeof window !== 'undefined' &&
+    window.isSecureContext &&
+    browserSupportsWebAuthn();
+
+  useEffect(() => {
+    let active = true;
+    api.getPasskeyStatus()
+      .then((st) => {
+        if (active && st) setPasskeyStatus(st);
+      })
+      .catch(() => {});
+    return () => { active = false; };
+  }, [api]);
+
+  const selectedHasPasskey = (passkeyStatus.usersWithPasskeys || []).some(
+    (u) => u.toLowerCase() === username.trim().toLowerCase()
+  );
+
+  const handleFaceIdLogin = async () => {
+    if (faceIdLoading || submitting) return;
+    setError('');
+    setFaceIdLoading(true);
+    try {
+      const targetUser = selectedHasPasskey ? username.trim() : null;
+      const { challengeId, options } = await api.getPasskeyLoginOptions(targetUser);
+      const assertion = await startAuthentication({ optionsJSON: options });
+      const result = await api.verifyPasskeyLogin({
+        challengeId,
+        response: assertion,
+        rememberMe
+      });
+      if (result?.authenticated && result?.user) {
+        onLoginSuccess?.(result.user);
+      } else {
+        setError('No se pudo validar Face ID.');
+      }
+    } catch (err) {
+      if (err?.name === 'NotAllowedError') {
+        setError('Verificación Face ID cancelada.');
+      } else {
+        setError(err.message || 'No se pudo iniciar sesión con Face ID.');
+      }
+    } finally {
+      setFaceIdLoading(false);
+    }
+  };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (submitting) return;
+    if (submitting || faceIdLoading) return;
     setError('');
 
     if (!username.trim() || !password) {
@@ -62,7 +114,7 @@ export default function LoginScreen({
 
   return (
     <div className="min-h-screen atelier-canvas text-ink flex flex-col justify-between p-4 sm:p-6">
-      {/* Cabecera mínima con marca y cambio de superficie */}
+      {/* Cabecera mínima */}
       <div className="max-w-md w-full mx-auto flex items-center justify-between pt-2">
         <div className="flex items-center gap-3">
           <div className="w-10 h-10 rounded-xl bg-ink text-plate flex items-center justify-center font-mono text-xs font-bold tracking-tighter">
@@ -98,13 +150,13 @@ export default function LoginScreen({
         <div className="space-y-1.5">
           <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-moss-soft text-moss border border-moss/30 font-mono text-[10px] font-bold uppercase tracking-wider">
             <ShieldCheck className="w-3.5 h-3.5" />
-            Sesión Cifrada · HttpOnly
+            Sesión Cifrada · Face ID & HttpOnly
           </span>
           <h1 className="font-editorial text-3xl sm:text-4xl text-ink leading-tight">
             Consola del Hogar
           </h1>
           <p className="text-xs sm:text-sm text-ink-muted">
-            Selecciona tu perfil e introduce la clave para acceder a Economía, Domótica, Cocina y Archivo.
+            Selecciona tu perfil e inicia sesión con Face ID o con tu contraseña.
           </p>
         </div>
 
@@ -116,6 +168,9 @@ export default function LoginScreen({
           <div className="grid grid-cols-2 gap-2">
             {QUICK_PROFILES.map((profile) => {
               const selected = username.trim().toLowerCase() === profile.id.toLowerCase();
+              const hasBio = (passkeyStatus.usersWithPasskeys || []).some(
+                (u) => u.toLowerCase() === profile.id.toLowerCase()
+              );
               return (
                 <button
                   key={profile.id}
@@ -137,10 +192,15 @@ export default function LoginScreen({
                   >
                     {profile.label[0]}
                   </div>
-                  <div className="min-w-0">
-                    <p className="text-sm font-bold leading-tight">{profile.label}</p>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center justify-between gap-1">
+                      <p className="text-sm font-bold leading-tight">{profile.label}</p>
+                      {hasBio && (
+                        <ScanFace className={`w-3.5 h-3.5 flex-shrink-0 ${selected ? 'text-moss' : 'text-moss'}`} />
+                      )}
+                    </div>
                     <p className={`text-[10.5px] leading-tight mt-0.5 ${selected ? 'text-plate/75' : 'text-ink-muted'}`}>
-                      {profile.subtitle}
+                      {hasBio ? 'Face ID listo' : profile.subtitle}
                     </p>
                   </div>
                 </button>
@@ -148,6 +208,47 @@ export default function LoginScreen({
             })}
           </div>
         </div>
+
+        {/* ACCESO RÁPIDO CON FACE ID / PASSKEY */}
+        {webauthnSupported && (passkeyStatus.hasAnyPasskeys ? (
+          <div className="space-y-2">
+            <button
+              type="button"
+              disabled={faceIdLoading || submitting}
+              onClick={handleFaceIdLogin}
+              className="w-full min-h-[54px] px-4 rounded-2xl bg-moss text-[#FAF8F3] hover:opacity-95 disabled:opacity-50 font-semibold text-sm flex items-center justify-center gap-2.5 touch-press shadow-plate"
+            >
+              {faceIdLoading ? (
+                <>
+                  <Loader2 className="w-5 h-5 animate-spin" />
+                  <span>Verificando Face ID...</span>
+                </>
+              ) : (
+                <>
+                  <ScanFace className="w-5 h-5" />
+                  <span>
+                    {selectedHasPasskey
+                      ? `Entrar como ${username.trim()} con Face ID`
+                      : 'Entrar con Face ID / Passkey'}
+                  </span>
+                </>
+              )}
+            </button>
+
+            <div className="flex items-center gap-3 py-0.5">
+              <div className="flex-1 h-px bg-line" />
+              <span className="font-mono text-[10px] uppercase tracking-wider text-ink-muted">o con contraseña</span>
+              <div className="flex-1 h-px bg-line" />
+            </div>
+          </div>
+        ) : (
+          <div className="p-3 rounded-2xl bg-recessed border border-line flex items-start gap-2.5 text-xs text-ink-secondary">
+            <ScanFace className="w-4 h-4 text-ochre flex-shrink-0 mt-0.5" />
+            <span>
+              Inicia sesión con tu contraseña una vez y podrás activar <strong>Face ID</strong> en este iPhone en 1 toque.
+            </span>
+          </div>
+        ))}
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <div className="space-y-1.5">
@@ -160,6 +261,9 @@ export default function LoginScreen({
                 id="login-username"
                 type="text"
                 autoComplete="username"
+                autoCapitalize="none"
+                autoCorrect="off"
+                spellCheck={false}
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
                 placeholder="Sergio o Irene"
@@ -178,6 +282,9 @@ export default function LoginScreen({
                 id="login-password"
                 type={showPassword ? 'text' : 'password'}
                 autoComplete="current-password"
+                autoCapitalize="none"
+                autoCorrect="off"
+                spellCheck={false}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="Introduce tu contraseña"
@@ -213,7 +320,7 @@ export default function LoginScreen({
 
           <button
             type="submit"
-            disabled={submitting}
+            disabled={submitting || faceIdLoading}
             className="w-full min-h-[52px] px-5 rounded-2xl bg-ink text-plate hover:opacity-90 disabled:opacity-50 font-semibold text-sm flex items-center justify-center gap-2 touch-press"
           >
             {submitting ? (
@@ -223,7 +330,7 @@ export default function LoginScreen({
               </>
             ) : (
               <>
-                <span>Entrar en Hogar OS</span>
+                <span>Entrar con contraseña</span>
                 <ArrowRight className="w-4 h-4" />
               </>
             )}
@@ -232,7 +339,7 @@ export default function LoginScreen({
       </motion.div>
 
       <p className="max-w-md w-full mx-auto text-center font-mono text-[10px] uppercase tracking-[0.14em] text-ink-muted pb-2">
-        Auditoría activa · Anti-fuerza bruta · TLS estricto
+        Auditoría activa · Anti-fuerza bruta · Face ID WebAuthn
       </p>
     </div>
   );

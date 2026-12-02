@@ -21,6 +21,7 @@ import {
   aiRateLimiter,
   apiRateLimiter,
   auditMutationMiddleware,
+  initAuthStore,
   requireAuth,
   requireAuthOrWebhookToken,
   sanitizeRequestPayload,
@@ -52,7 +53,7 @@ app.use((req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('X-Frame-Options', 'DENY');
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
-  res.setHeader('Permissions-Policy', 'camera=(self), geolocation=(), microphone=()');
+  res.setHeader('Permissions-Policy', 'camera=(self), geolocation=(), microphone=(), publickey-credentials-get=(self), publickey-credentials-create=(self)');
   res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
   res.setHeader('X-DNS-Prefetch-Control', 'off');
   res.setHeader('Content-Security-Policy', CSP_POLICY);
@@ -163,6 +164,7 @@ let server;
 
 async function startServer() {
   await db.ready(4500);
+  await initAuthStore();
   server = app.listen(PORT, '0.0.0.0', () => {
     const dbMode = db.isPostgresConnected()
       ? 'Neon PostgreSQL + Réplica Local'
