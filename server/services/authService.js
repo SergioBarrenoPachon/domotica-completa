@@ -28,6 +28,7 @@ const MAX_FAILS_PER_IP = 10;
 let cachedUsersStore = null;
 let cachedAuthSecret = null;
 let isSecretPersistent = false;
+let initAuthPromise = null;
 const revokedJtis = new Map(); // jti -> expMs
 const failedByPair = new Map(); // `${ip}:${userLower}` -> { count, resetAt }
 const failedByIp = new Map(); // ip -> { count, resetAt }
@@ -144,52 +145,72 @@ function saveUsersStore(store) {
  * para garantizar persistencia en despliegues con disco efímero (p. ej. Render).
  */
 export async function initAuthStore() {
-  const diskStore = loadUsersStoreFromDisk();
+  if (initAuthPromise) return initAuthPromise;
 
-  if (pgService.isConnected) {
-    try {
-      const pgUsers = await pgService.loadAppConfig('hogar_auth_users');
-      if (pgUsers && Array.isArray(pgUsers.users) && pgUsers.users.length > 0) {
-        saveUsersStore(pgUsers);
-        console.log(`[Auth] Usuarios cargados desde Neon PostgreSQL (${pgUsers.users.map((u) => u.username).join(', ')}).`);
-      } else {
-        const seedStore = diskStore || loadUsersStore();
-        if (seedStore?.users?.length > 0) {
-          saveUsersStore(seedStore);
-          await pgService.saveAppConfig('hogar_auth_users', seedStore);
-          console.log(`[Auth] Usuarios sincronizados en Neon PostgreSQL (${seedStore.users.map((u) => u.username).join(', ')}).`);
-        }
-      }
+  initAuthPromise = (async () => {
+    const diskStore = loadUsersStoreFromDisk();
 
-      const envSecret = (process.env.AUTH_SECRET || '').trim();
-      if (envSecret) {
-        cachedAuthSecret = envSecret;
-        isSecretPersistent = true;
-      } else {
-        const pgCfg = await pgService.loadAppConfig('hogar_auth_config');
-        if (pgCfg && typeof pgCfg.authSecret === 'string' && pgCfg.authSecret.trim()) {
-          cachedAuthSecret = pgCfg.authSecret.trim();
-          isSecretPersistent = true;
-          console.log('[Auth] Secreto de sesión cargado desde Neon PostgreSQL.');
+    if (pgService.pool) {
+      try {
+        const pgUsers = await pgService.loadAppConfig('hogar_auth_users');
+        if (pgUsers && Array.isArray(pgUsers.users) && pgUsers.users.length > 0) {
+          saveUsersStore(pgUsers);
+          console.log(`[Auth] Usuarios cargados desde Neon PostgreSQL (${pgUsers.users.map((u) => u.username).join(', ')}).`);
         } else {
-          const generated = crypto.randomBytes(64).toString('hex');
-          const saved = await pgService.saveAppConfig('hogar_auth_config', {
-            authSecret: generated,
-            updatedAt: new Date().toISOString()
-          });
-          cachedAuthSecret = generated;
-          isSecretPersistent = Boolean(saved);
-          console.log('[Auth] Secreto de sesión persistente generado en Neon PostgreSQL.');
+          const seedStore = diskStore || loadUsersStore();
+          if (seedStore?.users?.length > 0) {
+            saveUsersStore(seedStore);
+            await pgService.saveAppConfig('hogar_auth_users', seedStore);
+            console.log(`[Auth] Usuarios sincronizados en Neon PostgreSQL (${seedStore.users.map((u) => u.username).join(', ')}).`);
+          }
         }
-      }
-    } catch (err) {
-      console.error('[Auth initAuthStore Neon Error]', err.message);
-    }
-  } else if (diskStore) {
-    cachedUsersStore = diskStore;
-  }
 
-  return loadUsersStore();
+        const envSecret = (process.env.AUTH_SECRET || '').trim();
+        if (envSecret) {
+          cachedAuthSecret = envSecret;
+          isSecretPersistent = true;
+        } else {
+          const pgCfg = await pgService.loadAppConfig('hogar_auth_config');
+          if (pgCfg && typeof pgCfg.authSecret === 'string' && pgCfg.authSecret.trim()) {
+            cachedAuthSecret = pgCfg.authSecret.trim();
+            isSecretPersistent = true;
+            console.log('[Auth] Secreto de sesión cargado desde Neon PostgreSQL.');
+          } else {
+            const generated = crypto.randomBytes(64).toString('hex');
+            const saved = await pgService.saveAppConfig('hogar_auth_config', {
+              authSecret: generated,
+              updatedAt: new Date().toISOString()
+            });
+            cachedAuthSecret = generated;
+            isSecretPersistent = Boolean(saved);
+            console.log('[Auth] Secreto de sesión persistente generado en Neon PostgreSQL.');
+          }
+        }
+      } catch (err) {
+        console.error('[Auth initAuthStore Neon Error]', err.message);
+      }
+    } else if (diskStore) {
+      cachedUsersStore = diskStore;
+    }
+
+    return loadUsersStore();
+  })().finally(() => {
+    initAuthPromise = null;
+  });
+
+  return initAuthPromise;
+}
+
+export async function ensureAuthInitialized() {
+  if (
+    cachedUsersStore &&
+    Array.isArray(cachedUsersStore.users) &&
+    cachedUsersStore.users.length > 0 &&
+    (isSecretPersistent || !pgService.pool)
+  ) {
+    return cachedUsersStore;
+  }
+  return initAuthStore();
 }
 
 function sanitizeUser(u) {
@@ -784,7 +805,7 @@ function normalizeCredentialId(id) {
 
 async function persistUsersStore(store) {
   saveUsersStore(store);
-  if (pgService.isConnected) {
+  if (pgService.pool) {
     await pgService.saveAppConfig('hogar_auth_users', store);
   }
 }

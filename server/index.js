@@ -163,7 +163,7 @@ app.use((err, req, res, next) => {
 let server;
 
 async function startServer() {
-  await db.ready(4500);
+  await db.ready(10000);
   await initAuthStore();
   server = app.listen(PORT, '0.0.0.0', () => {
     const dbMode = db.isPostgresConnected()

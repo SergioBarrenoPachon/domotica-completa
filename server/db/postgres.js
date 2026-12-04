@@ -238,7 +238,7 @@ class PostgresService {
   }
 
   async loadAppConfig(key) {
-    if (!this.pool || !this.isConnected) return null;
+    if (!this.pool) return null;
     try {
       const res = await this.pool.query(
         'SELECT data FROM app_storage WHERE key = $1 LIMIT 1',
@@ -252,7 +252,7 @@ class PostgresService {
   }
 
   async saveAppConfig(key, data) {
-    if (!this.pool || !this.isConnected) return false;
+    if (!this.pool) return false;
     try {
       await this.pool.query(
         `INSERT INTO app_storage (key, data, updated_at)

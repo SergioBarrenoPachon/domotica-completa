@@ -10,6 +10,7 @@ import {
   createPasskeyRegistrationOptions,
   createSessionToken,
   deleteUserPasskey,
+  ensureAuthInitialized,
   getPasskeyPublicStatus,
   getSessionUserFromRequest,
   isAuthSecretConfigured,
@@ -39,7 +40,8 @@ router.use((req, res, next) => {
 });
 
 // GET /api/auth/me - Comprueba estado de sesión actual (devuelve 200 sin exponer secretos)
-router.get('/me', (req, res) => {
+router.get('/me', async (req, res) => {
+  await ensureAuthInitialized();
   const user = getSessionUserFromRequest(req);
   res.json({
     success: true,
@@ -59,7 +61,8 @@ router.get('/me', (req, res) => {
 });
 
 // POST /api/auth/login - Inicio de sesión con scrypt + cookie HttpOnly + anti-fuerza bruta
-router.post('/login', (req, res) => {
+router.post('/login', async (req, res) => {
+  await ensureAuthInitialized();
   const ip = getClientIp(req);
   const userAgent = req.headers['user-agent'];
   const username = String(req.body?.username || '').trim();
@@ -293,7 +296,8 @@ router.get('/security-audit', requireAuth, (req, res) => {
 // --- RUTAS BIOMÉTRICAS FACE ID / TOUCH ID / PASSKEYS (WEBAUTHN) ---
 
 // GET /api/auth/passkey/status - Indica qué perfiles tienen Face ID / Passkey configurada
-router.get('/passkey/status', (req, res) => {
+router.get('/passkey/status', async (req, res) => {
+  await ensureAuthInitialized();
   res.json({ success: true, data: getPasskeyPublicStatus() });
 });
 
@@ -346,6 +350,7 @@ router.delete('/passkey/:id', requireAuth, async (req, res) => {
 // POST /api/auth/passkey/login-options - Genera reto biométrico para iniciar sesión sin contraseña
 router.post('/passkey/login-options', async (req, res) => {
   try {
+    await ensureAuthInitialized();
     const username = req.body?.username || null;
     const result = await createPasskeyLoginOptions(username, req);
     res.json({ success: true, data: result });
@@ -356,6 +361,7 @@ router.post('/passkey/login-options', async (req, res) => {
 
 // POST /api/auth/passkey/login-verify - Verifica firma Face ID y emite cookie de sesión HttpOnly
 router.post('/passkey/login-verify', async (req, res) => {
+  await ensureAuthInitialized();
   const ip = getClientIp(req);
   const userAgent = req.headers['user-agent'];
   const rateCheck = checkLoginRateLimit(ip, 'passkey');
